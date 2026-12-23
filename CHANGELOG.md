@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-23
+
+The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.
 
 - **Track 2 (adaptation): fine-tuning on labelled cases** (#13). `python main.py --track adaptation` learns from labelled cases of training patients and scores held-out patients under Track 3's three conditions. Track 3's endpoint analysis then runs on the cross-fitted scores.
   - A fold's model learns from training-fold patients only: the training sheet's context-free labels and the paired rows' correct-context labels with the patient's own context. The paired-context adapter gains `load_adaptation_dataset()`, which also returns the aggregated training sheet.
@@ -8,10 +10,6 @@
   - Scorers: `item_mean`, a baseline that ignores what the context says (its `context_specificity` is null by construction), and `fine_tune`, which fine-tunes a Hugging Face model with one sigmoid output per class (LoRA or all weights) from the same base model in every fold, seeded per fold. LoRA adapters are saved per fold; the run manifest records each fold's held-out patients, training size, losses and the model's parameter counts. `peft` is a new optional dependency (`[adaptation]` extra; also in `requirements-dev.txt` so CI tests LoRA).
   - Learning curve (optional `learning_curve` block): every fold is retrained on nested random subsets of its training patients, and the endpoints are reported against their number in `learning_curve.csv` and `learning_curve.png`. Descriptive; the main run's endpoints stay confirmatory. Fold scoring and endpoint analysis moved from the runner to `tracks/adaptation/pipeline.py`.
   - Outputs: score CSVs in Track 3's format, `folds.csv`, `endpoints.json` and the usual manifests. Config: `configs/adaptation_config.yaml`.
-
-## 0.2.0 — unreleased
-
-The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.
 
 - **Patient-cluster CIs are t-intervals with the bootstrap SE** (#41). The percentile bootstrap over patients covered only 86–91% with 6–10 patients, because with few clusters the bootstrap underestimates the spread. `patient_block_bootstrap` now returns the estimate ± `t_{P−1, 0.975}` × the SD of the resampled values × `√(P / (P − 1))`, with P patients. Every patient-cluster CI goes through it.
   - `scripts/compare_ci_methods.py` compared it with the percentile, BCa, expanded percentile, jackknife-SE t and bootstrap-t intervals on the same resamples (80 designs, 1,000 replicates each; results in `docs/simulation/ci_methods/`). BCa covered no better than the percentile interval. Bootstrap-t covered well but was up to 1.8 times as wide and unstable with 6 patients. The two t-intervals performed alike; the bootstrap SE reuses the resamples and suits the non-smooth statistics (ECE, F1) that also use the function.
