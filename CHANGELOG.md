@@ -4,6 +4,12 @@
 
 The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.
 
+- **Track 2 (adaptation): pipeline and baseline** (#13). `python main.py --track adaptation` learns from labelled cases of training patients and scores held-out patients under Track 3's three conditions. Track 3's endpoint analysis then runs on the cross-fitted scores.
+  - A fold's model learns from training-fold patients only: the training sheet's context-free labels and the paired rows' correct-context labels with the patient's own context. The paired-context adapter gains `load_adaptation_dataset()`, which also returns the aggregated training sheet.
+  - Patients are dealt into random pairs, and each patient's shuffled context is its partner's. Folds hold out whole pairs (`shared.cv.context_swap`), so the model has seen neither context it is compared on. This is the bias Track 1's leave-pair-out heads avoid (#11), here at no extra cost. A leakage check runs on every fold.
+  - The only scorer so far is `item_mean`, a baseline that ignores what the context says; its `context_specificity` is null by construction. Fine-tuning a language model and the learning curve are next.
+  - Outputs: score CSVs in Track 3's format, `folds.csv`, `endpoints.json` and the usual manifests. Config: `configs/adaptation_config.yaml`.
+
 - **Patient-cluster CIs are t-intervals with the bootstrap SE** (#41). The percentile bootstrap over patients covered only 86–91% with 6–10 patients, because with few clusters the bootstrap underestimates the spread. `patient_block_bootstrap` now returns the estimate ± `t_{P−1, 0.975}` × the SD of the resampled values × `√(P / (P − 1))`, with P patients. Every patient-cluster CI goes through it.
   - `scripts/compare_ci_methods.py` compared it with the percentile, BCa, expanded percentile, jackknife-SE t and bootstrap-t intervals on the same resamples (80 designs, 1,000 replicates each; results in `docs/simulation/ci_methods/`). BCa covered no better than the percentile interval. Bootstrap-t covered well but was up to 1.8 times as wide and unstable with 6 patients. The two t-intervals performed alike; the bootstrap SE reuses the resamples and suits the non-smooth statistics (ECE, F1) that also use the function.
   - In the full simulation, coverage of the context-specificity difference averages 0.95 at every number of patients (previously 0.86–0.93), and 0.91–0.99 across designs. With 6 patients the intervals are about 1.5 times as wide as before; with 40, 1.05 times.

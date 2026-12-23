@@ -9,3 +9,4 @@ Files:
 - `summary_config.yaml` — input summary configuration
 - `training_config.yaml` — training pipeline configuration
 - `reasoning_config.yaml` — reasoning track reasoning configuration
+- `adaptation_config.yaml` — Track 2 (adaptation) configuration: scorer, context-swap pairs and folds, data

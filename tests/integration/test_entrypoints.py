@@ -47,6 +47,14 @@ class TestHelpCommands:
         result = _run([sys.executable, "main.py", "--track", "representation", "--", "--help"])
         assert result.returncode == 0, f"stderr: {result.stderr}"
 
+    def test_main_track_adaptation_help(self):
+        result = _run([sys.executable, "main.py", "--track", "adaptation", "--", "--help"])
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+
+    def test_module_adaptation_help(self):
+        result = _run([sys.executable, "-m", "tracks.adaptation", "--help"])
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+
     def test_module_reasoning_help(self):
         result = _run([sys.executable, "-m", "tracks.reasoning.run_reasoning", "--help"])
         assert result.returncode == 0, f"stderr: {result.stderr}"

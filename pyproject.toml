@@ -40,6 +40,7 @@ exclude = ["tests*", "docs*", "data*", "output*"]
 "configs" = [
   "configs/main_config.yaml",
   "configs/reasoning_config.yaml",
+  "configs/adaptation_config.yaml",
 ]
 
 [project.optional-dependencies]
