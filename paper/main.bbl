@@ -1,0 +1,327 @@
+\begin{thebibliography}{43}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Alsentzer et~al.(2019)Alsentzer, Murphy, Boag, Weng, Jin,
+  et~al.]{alsentzer2019publicly}
+Emily Alsentzer, John Murphy, William Boag, Wei-Hung Weng, Di~Jin, et~al.
+\newblock Publicly available clinical {BERT} embeddings.
+\newblock In \emph{Proceedings of the 2nd Clinical Natural Language Processing
+  Workshop}, 2019.
+\newblock arXiv:1904.03323.
+
+\bibitem[Benjamini and Hochberg(1995)]{benjamini1995controlling}
+Yoav Benjamini and Yosef Hochberg.
+\newblock Controlling the false discovery rate: A practical and powerful
+  approach to multiple testing.
+\newblock \emph{Journal of the Royal Statistical Society: Series B},
+  57\penalty0 (1):\penalty0 289--300, 1995.
+\newblock \doi{10.1111/j.2517-6161.1995.tb02031.x}.
+
+\bibitem[Brier(1950)]{brier1950verification}
+Glenn~W. Brier.
+\newblock Verification of forecasts expressed in terms of probability.
+\newblock \emph{Monthly Weather Review}, 78\penalty0 (1):\penalty0 1--3, 1950.
+
+\bibitem[Caine and Hanania(2013)]{caine2013granular}
+Kelly Caine and Rima Hanania.
+\newblock Patients want granular privacy control over health information in
+  electronic medical records.
+\newblock \emph{Journal of the American Medical Informatics Association},
+  20\penalty0 (1):\penalty0 7--15, 2013.
+\newblock \doi{10.1136/amiajnl-2012-001023}.
+
+\bibitem[Cameron et~al.(2008)Cameron, Gelbach, and
+  Miller]{cameron2008bootstrap}
+A.~Colin Cameron, Jonah~B. Gelbach, and Douglas~L. Miller.
+\newblock Bootstrap-based improvements for inference with clustered errors.
+\newblock \emph{The Review of Economics and Statistics}, 90\penalty0
+  (3):\penalty0 414--427, 2008.
+\newblock \doi{10.1162/rest.90.3.414}.
+
+\bibitem[Card et~al.(2020)Card, Henderson, Khandelwal, Jia, Mahowald,
+  et~al.]{card2020little}
+Dallas Card, Peter Henderson, Urvashi Khandelwal, Robin Jia, Kyle Mahowald,
+  et~al.
+\newblock With little power comes great responsibility.
+\newblock In \emph{Proceedings of EMNLP 2020}, 2020.
+\newblock \doi{10.18653/v1/2020.emnlp-main.745}.
+
+\bibitem[Cho et~al.(2026)Cho, Zhang, and Chunara]{cho2026clinpivot}
+Dongkyu~Derek Cho, Miao Zhang, and Rumi Chunara.
+\newblock Do clinical models change treatment decisions?
+\newblock arXiv:2605.28129, 2026.
+
+\bibitem[Chung and Romano(2013)]{chung2013exact}
+EunYi Chung and Joseph~P. Romano.
+\newblock Exact and asymptotically robust permutation tests.
+\newblock \emph{The Annals of Statistics}, 41\penalty0 (2):\penalty0 484--507,
+  2013.
+\newblock \doi{10.1214/13-AOS1090}.
+
+\bibitem[Dianaty et~al.(2026)Dianaty, Kaiser, Murcko, and
+  Grando]{dianaty2026early}
+Soroush Dianaty, Martha Kaiser, Anita Murcko, and Adela Grando.
+\newblock Early evidence for context-aware large language models ({LLMs}) in
+  sensitive health data classification.
+\newblock Presented at the AcademyHealth Annual Research Meeting, Seattle, WA,
+  2026.
+
+\bibitem[Dror et~al.(2018)Dror, Baumer, Shlomov, and
+  Reichart]{dror2018hitchhiker}
+Rotem Dror, Gili Baumer, Segev Shlomov, and Roi Reichart.
+\newblock The hitchhiker's guide to testing statistical significance in natural
+  language processing.
+\newblock In \emph{Proceedings of ACL 2018}, 2018.
+\newblock \doi{10.18653/v1/P18-1128}.
+
+\bibitem[Efron(1987)]{efron1987better}
+Bradley Efron.
+\newblock Better bootstrap confidence intervals.
+\newblock \emph{Journal of the American Statistical Association}, 82\penalty0
+  (397):\penalty0 171--185, 1987.
+\newblock \doi{10.1080/01621459.1987.10478410}.
+
+\bibitem[Gallifant et~al.(2025)Gallifant, Afshar, Ameen, Aphinyanaphongs, Chen,
+  et~al.]{gallifant2025tripod}
+Jack Gallifant, Majid Afshar, Saleem Ameen, Yindalon Aphinyanaphongs, Shan
+  Chen, et~al.
+\newblock The {TRIPOD-LLM} reporting guideline for studies using large language
+  models.
+\newblock \emph{Nature Medicine}, 31:\penalty0 60--69, 2025.
+\newblock \doi{10.1038/s41591-024-03425-5}.
+
+\bibitem[Gardner et~al.(2020)Gardner, Artzi, Basmov, Berant, Bogin,
+  et~al.]{gardner2020evaluating}
+Matt Gardner, Yoav Artzi, Victoria Basmov, Jonathan Berant, Ben Bogin, et~al.
+\newblock Evaluating models' local decision boundaries via contrast sets.
+\newblock In \emph{Findings of EMNLP 2020}, 2020.
+\newblock \doi{10.18653/v1/2020.findings-emnlp.117}.
+
+\bibitem[Gourabathina et~al.(2026)Gourabathina, Zhang, Hao, Gerych, and
+  Ghassemi]{gourabathina2026sense}
+Abinitha Gourabathina, Haoran Zhang, Yuexing Hao, Walter Gerych, and Marzyeh
+  Ghassemi.
+\newblock Sense and sensitivity: Benchmarking {LLM} clinical triage
+  recommendations with physician experts.
+\newblock In \emph{Findings of EMNLP 2026}, 2026.
+\newblock arXiv:2609.38600.
+
+\bibitem[Grando et~al.(2020)Grando, Sottara, Singh, Murcko, Soni,
+  et~al.]{grando2020pilot}
+Adela Grando, Davide Sottara, Ripudaman Singh, Anita Murcko, Hiral Soni, et~al.
+\newblock Pilot evaluation of sensitive data segmentation technology for
+  privacy.
+\newblock \emph{International Journal of Medical Informatics}, 2020.
+\newblock \doi{10.1016/j.ijmedinf.2020.104121}.
+
+\bibitem[Hager et~al.(2024)Hager, Jungmann, Holland, Bhagat, Hubrecht,
+  et~al.]{hager2024evaluation}
+Paul Hager, Friederike Jungmann, Robbie Holland, Kunal Bhagat, Inga Hubrecht,
+  et~al.
+\newblock Evaluation and mitigation of the limitations of large language models
+  in clinical decision-making.
+\newblock \emph{Nature Medicine}, 30:\penalty0 2613--2622, 2024.
+\newblock \doi{10.1038/s41591-024-03097-1}.
+
+\bibitem[Hesterberg(2015)]{hesterberg2015what}
+Tim~C. Hesterberg.
+\newblock What teachers should know about the bootstrap: Resampling in the
+  undergraduate statistics curriculum.
+\newblock \emph{The American Statistician}, 69\penalty0 (4):\penalty0 371--386,
+  2015.
+\newblock \doi{10.1080/00031305.2015.1089789}.
+
+\bibitem[Hewitt and Liang(2019)]{hewitt2019designing}
+John Hewitt and Percy Liang.
+\newblock Designing and interpreting probes with control tasks.
+\newblock In \emph{Proceedings of EMNLP-IJCNLP 2019}, 2019.
+\newblock \doi{10.18653/v1/D19-1275}.
+
+\bibitem[Hou et~al.(2026)Hou, Liu, Wang, Liu, Zhu, et~al.]{hou2026medpic}
+Zhitian Hou, Yuhang Liu, Pengkai Wang, Zeyu Liu, Guanghao Zhu, et~al.
+\newblock Evaluating counterfactual sensitivity to patient information in
+  medication-safety reasoning.
+\newblock arXiv:2608.03028, 2026.
+
+\bibitem[Hu et~al.(2022)Hu, Shen, Wallis, Allen-Zhu, Li, et~al.]{hu2022lora}
+Edward~J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, et~al.
+\newblock {LoRA}: Low-rank adaptation of large language models.
+\newblock In \emph{International Conference on Learning Representations}, 2022.
+
+\bibitem[Kaufman et~al.(2024)Kaufman, Banerjee, Wei, Siddiqui, Murcko,
+  et~al.]{kaufman2024context}
+Hannah~Jane Kaufman, Ipsha Banerjee, Mengyi Wei, Shafaq Siddiqui, Anita~C.
+  Murcko, et~al.
+\newblock New automated granular data segmentation approach: Context impacts
+  categorization by physicians.
+\newblock JMIR Preprints, 2024.
+
+\bibitem[Kaushik et~al.(2020)Kaushik, Hovy, and Lipton]{kaushik2020learning}
+Divyansh Kaushik, Eduard Hovy, and Zachary~C. Lipton.
+\newblock Learning the difference that makes a difference with
+  counterfactually-augmented data.
+\newblock In \emph{International Conference on Learning Representations}, 2020.
+
+\bibitem[Lee et~al.(2025)Lee, Mendoza, Kaiser, Lott, Singh,
+  et~al.]{lee2025fhir}
+Preston Lee, Daniel Mendoza, Martha Kaiser, Eric Lott, Gagandeep Singh, et~al.
+\newblock {FHIR} granular sensitive data segmentation.
+\newblock \emph{Applied Clinical Informatics}, 2025.
+\newblock \doi{10.1055/a-2466-4371}.
+
+\bibitem[Lee et~al.(2026)Lee, Dhadwal, Kaiser, Dianaty, Lott,
+  et~al.]{lee2026fhir}
+Preston Lee, Abhishek~Singh Dhadwal, Martha Kaiser, Soroush Dianaty, Eric Lott,
+  et~al.
+\newblock Assessing the effectiveness and scalability of {Fast Healthcare
+  Interoperability Resource}-based granular data segmentation technology.
+\newblock \emph{Applied Clinical Informatics}, 17\penalty0 (3):\penalty0
+  423--433, 2026.
+\newblock \doi{10.1055/a-2863-4129}.
+
+\bibitem[Longpre et~al.(2021)Longpre, Perisetla, Chen, Ramesh, DuBois,
+  et~al.]{longpre2021entity}
+Shayne Longpre, Kartik Perisetla, Anthony Chen, Nikhil Ramesh, Chris DuBois,
+  et~al.
+\newblock Entity-based knowledge conflicts in question answering.
+\newblock In \emph{Proceedings of EMNLP 2021}, 2021.
+\newblock \doi{10.18653/v1/2021.emnlp-main.565}.
+
+\bibitem[Mantel and Haenszel(1959)]{mantel1959statistical}
+Nathan Mantel and William Haenszel.
+\newblock Statistical aspects of the analysis of data from retrospective
+  studies of disease.
+\newblock \emph{Journal of the National Cancer Institute}, 22\penalty0
+  (4):\penalty0 719--748, 1959.
+\newblock \doi{10.1093/jnci/22.4.719}.
+
+\bibitem[Miller(2024)]{miller2024adding}
+Evan Miller.
+\newblock Adding error bars to evals: A statistical approach to language model
+  evaluations.
+\newblock arXiv:2411.00640, 2024.
+
+\bibitem[Mireshghallah et~al.(2024)Mireshghallah, Kim, Zhou, Tsvetkov, Sap,
+  et~al.]{mireshghallah2024secret}
+Niloofar Mireshghallah, Hyunwoo Kim, Xuhui Zhou, Yulia Tsvetkov, Maarten Sap,
+  et~al.
+\newblock Can {LLMs} keep a secret? {T}esting privacy implications of language
+  models via contextual integrity theory.
+\newblock In \emph{International Conference on Learning Representations}, 2024.
+
+\bibitem[Morris et~al.(2019)Morris, White, and Crowther]{morris2019using}
+Tim~P. Morris, Ian~R. White, and Michael~J. Crowther.
+\newblock Using simulation studies to evaluate statistical methods.
+\newblock \emph{Statistics in Medicine}, 38\penalty0 (11):\penalty0 2074--2102,
+  2019.
+\newblock \doi{10.1002/sim.8086}.
+
+\bibitem[Neeman et~al.(2023)Neeman, Aharoni, Honovich, Choshen, Szpektor,
+  et~al.]{neeman2023disentqa}
+Ella Neeman, Roee Aharoni, Or~Honovich, Leshem Choshen, Idan Szpektor, et~al.
+\newblock {DisentQA}: Disentangling parametric and contextual knowledge with
+  counterfactual question answering.
+\newblock In \emph{Proceedings of ACL 2023}, 2023.
+\newblock \doi{10.18653/v1/2023.acl-long.559}.
+
+\bibitem[Nissenbaum(2004)]{nissenbaum2004privacy}
+Helen Nissenbaum.
+\newblock Privacy as contextual integrity.
+\newblock \emph{Washington Law Review}, 79\penalty0 (1):\penalty0 119--157,
+  2004.
+
+\bibitem[Phipson and Smyth(2010)]{phipson2010permutation}
+Belinda Phipson and Gordon~K. Smyth.
+\newblock Permutation {P}-values should never be zero: Calculating exact
+  {P}-values when permutations are randomly drawn.
+\newblock \emph{Statistical Applications in Genetics and Molecular Biology},
+  9\penalty0 (1), 2010.
+\newblock \doi{10.2202/1544-6115.1585}.
+
+\bibitem[Plank(2022)]{plank2022problem}
+Barbara Plank.
+\newblock The ``problem'' of human label variation: On ground truth in data,
+  modeling and evaluation.
+\newblock In \emph{Proceedings of EMNLP 2022}, 2022.
+\newblock \doi{10.18653/v1/2022.emnlp-main.731}.
+
+\bibitem[Ribeiro et~al.(2020)Ribeiro, Wu, Guestrin, and
+  Singh]{ribeiro2020beyond}
+Marco~Tulio Ribeiro, Tongshuang Wu, Carlos Guestrin, and Sameer Singh.
+\newblock Beyond accuracy: Behavioral testing of {NLP} models with {CheckList}.
+\newblock In \emph{Proceedings of ACL 2020}, 2020.
+\newblock \doi{10.18653/v1/2020.acl-main.442}.
+
+\bibitem[Shao et~al.(2024)Shao, Li, Shi, Liu, and Yang]{shao2024privacylens}
+Yijia Shao, Tianshi Li, Weiyan Shi, Yanchen Liu, and Diyi Yang.
+\newblock {PrivacyLens}: Evaluating privacy norm awareness of language models
+  in action.
+\newblock In \emph{Advances in Neural Information Processing Systems 37}, 2024.
+\newblock \doi{10.52202/079017-2837}.
+
+\bibitem[Shi et~al.(2023)Shi, Chen, Misra, Scales, Dohan, et~al.]{shi2023large}
+Freda Shi, Xinyun Chen, Kanishka Misra, Nathan Scales, David Dohan, et~al.
+\newblock Large language models can be easily distracted by irrelevant context.
+\newblock In \emph{Proceedings of ICML 2023}, 2023.
+
+\bibitem[Singhal et~al.(2023)Singhal, Azizi, Tu, Mahdavi, Wei,
+  et~al.]{singhal2023large}
+Karan Singhal, Shekoofeh Azizi, Tao Tu, S.~Sara Mahdavi, Jason Wei, et~al.
+\newblock Large language models encode clinical knowledge.
+\newblock \emph{Nature}, 620:\penalty0 172--180, 2023.
+\newblock \doi{10.1038/s41586-023-06291-2}.
+
+\bibitem[Soni et~al.(2021)Soni, Ivanova, Grando, Murcko, Chern,
+  et~al.]{soni2021pilot}
+Hiral Soni, Julia Ivanova, Adela Grando, Anita Murcko, Darwyn Chern, et~al.
+\newblock A pilot comparison of medical records sensitivity perspectives of
+  patients with behavioral health conditions and healthcare providers.
+\newblock \emph{Health Informatics Journal}, 2021.
+\newblock \doi{10.1177/14604582211009925}.
+
+\bibitem[Uma et~al.(2021)Uma, Fornaciari, Hovy, Paun, Plank,
+  et~al.]{uma2021learning}
+Alexandra~N. Uma, Tommaso Fornaciari, Dirk Hovy, Silviu Paun, Barbara Plank,
+  et~al.
+\newblock Learning from disagreement: A survey.
+\newblock \emph{Journal of Artificial Intelligence Research}, 72:\penalty0
+  1385--1470, 2021.
+\newblock \doi{10.1613/jair.1.12752}.
+
+\bibitem[Winkler et~al.(2015)Winkler, Webster, Vidaurre, Nichols, and
+  Smith]{winkler2015multi}
+Anderson~M. Winkler, Matthew~A. Webster, Diego Vidaurre, Thomas~E. Nichols, and
+  Stephen~M. Smith.
+\newblock Multi-level block permutation.
+\newblock \emph{NeuroImage}, 123:\penalty0 253--268, 2015.
+\newblock \doi{10.1016/j.neuroimage.2015.05.092}.
+
+\bibitem[Wolf et~al.(2020)Wolf, Debut, Sanh, Chaumond, Delangue,
+  et~al.]{wolf2020transformers}
+Thomas Wolf, Lysandre Debut, Victor Sanh, Julien Chaumond, Clement Delangue,
+  et~al.
+\newblock Transformers: State-of-the-art natural language processing.
+\newblock In \emph{Proceedings of EMNLP 2020: System Demonstrations}, 2020.
+\newblock \doi{10.18653/v1/2020.emnlp-demos.6}.
+
+\bibitem[Zack et~al.(2024)Zack, Lehman, Suzgun, Rodriguez, Celi,
+  et~al.]{zack2024assessing}
+Travis Zack, Eric Lehman, Mirac Suzgun, Jorge~A. Rodriguez, Leo~Anthony Celi,
+  et~al.
+\newblock Assessing the potential of {GPT-4} to perpetuate racial and gender
+  biases in health care: a model evaluation study.
+\newblock \emph{The Lancet Digital Health}, 6\penalty0 (1):\penalty0 e12--e22,
+  2024.
+\newblock \doi{10.1016/S2589-7500(23)00225-X}.
+
+\bibitem[Zeng and Zhang(2026)]{zeng2026updating}
+Min Zeng and Rui Zhang.
+\newblock Large language models exhibit unreliable updating of clinical
+  judgment as patient evidence evolves.
+\newblock arXiv:2610.02684, 2026.
+
+\end{thebibliography}

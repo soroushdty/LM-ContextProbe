@@ -1,0 +1,5 @@
+n_patients,items_per_patient,model_patient_sd,n_reps,zeros_as_disagreement,moved_vs_half,moved_permutation,moved_studentized
+6,10,0.3,500,0.976,0.05,0.022,0.06
+10,10,0.3,500,0.998,0.038,0.024,0.038
+20,10,0.3,500,1.0,0.066,0.022,0.038
+40,10,0.3,500,1.0,0.09,0.02,0.052
