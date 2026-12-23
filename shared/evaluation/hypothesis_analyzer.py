@@ -70,6 +70,7 @@ def patient_cluster_bootstrap(
     patient_ids: np.ndarray,
     n_resamples: int = 1000,
     rng: np.random.Generator | None = None,
+    bounds: tuple[float, float] | None = None,
 ) -> tuple[float, float]:
     """Patient-cluster bootstrap CI wrapping ``patient_block_bootstrap``.
 
@@ -91,11 +92,14 @@ def patient_cluster_bootstrap(
         Number of bootstrap resamples (default 1000).
     rng:
         Optional ``numpy.random.Generator``; created fresh if ``None``.
+    bounds:
+        Optional (low, high) range of the statistic; the CI is clipped to it.
 
     Returns
     -------
     (ci_lower, ci_upper)
-        2.5th and 97.5th percentiles of the bootstrap distribution.
+        95% t-interval with the bootstrap standard error (see
+        ``shared.statistical.bootstrap``).
     """
     patient_ids = np.asarray(patient_ids)
     return patient_block_bootstrap(
@@ -104,6 +108,7 @@ def patient_cluster_bootstrap(
         n_resamples=n_resamples,
         rng=rng,
         ci_level=0.95,
+        bounds=bounds,
     )
 
 
@@ -213,7 +218,7 @@ def sign_agreement_difference_test(
             return _rate(agree_c[idx], moved_c[idx]) - _rate(agree_s[idx], moved_s[idx])
 
         ci_lower, ci_upper = patient_block_bootstrap(
-            _difference, np.arange(agree_c.size), n_bootstrap, bootstrap_rng,
+            _difference, np.arange(agree_c.size), n_bootstrap, bootstrap_rng, bounds=(-1.0, 1.0),
         )
         p_value = cluster_swap_test(
             agree_c, moved_c, agree_s, moved_s, n_permutations, permutation_rng,
@@ -443,8 +448,7 @@ class HypothesisAnalyzer:
         -------
         dict with keys:
             - ``mean_abs_delta`` (float): aggregate point estimate
-            - ``ci_lower`` (float): 2.5th percentile of bootstrap distribution
-            - ``ci_upper`` (float): 97.5th percentile
+            - ``ci_lower``, ``ci_upper`` (float): patient-cluster bootstrap 95% CI
             - ``zero_delta_rate`` (float): fraction of cells with Δ_correct = 0
             - ``mean_abs_delta_shuffled``, ``ci_lower_shuffled``,
               ``ci_upper_shuffled``, ``zero_delta_rate_shuffled``: the same for
@@ -728,6 +732,7 @@ class HypothesisAnalyzer:
                 patient_ids=patient_ids_moved,
                 n_resamples=self._n_bootstrap,
                 rng=rng_sign,
+                bounds=(0.0, 1.0),
             )
         else:
             ci_lo_sign = ci_hi_sign = float("nan")

@@ -274,7 +274,7 @@ def h1_permutation_test(
         return _aggregate_rate(dp[idx], dm[idx])
 
     from shared.statistical.bootstrap import patient_block_bootstrap
-    ci_lo, ci_hi = patient_block_bootstrap(_boot_rate, pid, n_resamples, rng)
+    ci_lo, ci_hi = patient_block_bootstrap(_boot_rate, pid, n_resamples, rng, bounds=(0.0, 1.0))
 
     # Null distribution: permute dm rows within each patient block,
     # studentized by the number of moved cells (#39)

@@ -55,6 +55,7 @@ def _bootstrap_scalar(
     n_bootstrap: int,
     seed: int,
     agg_fn=np.mean,
+    bounds: Tuple[float, float] | None = None,
 ) -> Tuple[float, float, float]:
     """Return (point, ci_low, ci_high) using patient-cluster bootstrap."""
     values = np.asarray(values, dtype=float)
@@ -71,6 +72,7 @@ def _bootstrap_scalar(
         n_resamples=n_bootstrap,
         rng=rng,
         ci_level=0.95,
+        bounds=bounds,
     )
     return point, lo, hi
 
@@ -168,8 +170,8 @@ def compute_h1(
         abs_dc = np.abs(dc)
         abs_ds = np.abs(ds)
 
-        pt_c, lo_c, hi_c = _bootstrap_scalar(abs_dc, pids, n_bootstrap, seed)
-        pt_s, lo_s, hi_s = _bootstrap_scalar(abs_ds, pids, n_bootstrap, seed + 1)
+        pt_c, lo_c, hi_c = _bootstrap_scalar(abs_dc, pids, n_bootstrap, seed, bounds=(0.0, 1.0))
+        pt_s, lo_s, hi_s = _bootstrap_scalar(abs_ds, pids, n_bootstrap, seed + 1, bounds=(0.0, 1.0))
         pt_d, lo_d, hi_d = _bootstrap_scalar(abs_dc - abs_ds, pids, n_bootstrap, seed + 2)
         p_diff = cluster_sign_flip_test(
             abs_dc - abs_ds, pids, n_permutations, np.random.default_rng(seed + 3)

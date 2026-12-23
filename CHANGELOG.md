@@ -4,6 +4,13 @@
 
 The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.
 
+- **Patient-cluster CIs are t-intervals with the bootstrap SE** (#41). The percentile bootstrap over patients covered only 86–91% with 6–10 patients, because with few clusters the bootstrap underestimates the spread. `patient_block_bootstrap` now returns the estimate ± `t_{P−1, 0.975}` × the SD of the resampled values × `√(P / (P − 1))`, with P patients. Every patient-cluster CI goes through it.
+  - `scripts/compare_ci_methods.py` compared it with the percentile, BCa, expanded percentile, jackknife-SE t and bootstrap-t intervals on the same resamples (80 designs, 1,000 replicates each; results in `docs/simulation/ci_methods/`). BCa covered no better than the percentile interval. Bootstrap-t covered well but was up to 1.8 times as wide and unstable with 6 patients. The two t-intervals performed alike; the bootstrap SE reuses the resamples and suits the non-smooth statistics (ECE, F1) that also use the function.
+  - In the full simulation, coverage of the context-specificity difference averages 0.95 at every number of patients (previously 0.86–0.93), and 0.91–0.99 across designs. With 6 patients the intervals are about 1.5 times as wide as before; with 40, 1.05 times.
+  - The interval is symmetric, so `patient_block_bootstrap` takes `bounds` and clips rates, |Δ|, ECE and Brier scores to their range. `soft_ece_with_ci` and `soft_brier_with_ci` now call it instead of their own percentile loops.
+  - The estimate is computed on all patients, so with an undefined estimate (for example no moved cells) the CI is NaN. Resampling and its random draws are unchanged, so tests and p-values are not affected.
+  - **Changes reported CIs.** Protocol v1 is not yet released, so it stays v1.
+
 - **`context_specificity` compares sign agreement, not mean alignment** (#42). The difference in mean alignment `sign(Δ_ref)·(Δ_model − Δ_shuffled)` also grows with how far the correct context moves the scores. In simulation, a model that moved the reference's way under any context, only further with the correct one, passed it in up to 100% of replicates.
   - The statistic is now the sign-agreement rate with correct context minus the rate with shuffled context, each on the cells where the reference and that delta moved (`sign_agreement_difference_test`, formerly `permutation_test_h4`).
   - It is tested with a new patient-cluster swap test (`shared.statistical.cluster_tests.cluster_swap_test`), which swaps the two conditions for whole patients and allows the two rates to be counted on different cells. Track 3, the post-hoc bundle and Track 1 (pooled and per class) all use it.

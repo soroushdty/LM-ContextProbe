@@ -233,3 +233,54 @@ class TestRunner:
         a = pd.read_csv(tmp_path / "a" / "replicates.csv", keep_default_na=False)
         b = pd.read_csv(tmp_path / "b" / "replicates.csv", keep_default_na=False)
         pd.testing.assert_frame_equal(a, b)
+
+
+# ---------------------------------------------------------------------------
+# CI method comparison (scripts/compare_ci_methods.py, #41)
+# ---------------------------------------------------------------------------
+
+
+def _ci_script():
+    path = Path(__file__).resolve().parents[2] / "scripts" / "compare_ci_methods.py"
+    spec = importlib.util.spec_from_file_location("compare_ci_methods", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestCiMethods:
+    def test_totals_reproduce_the_endpoint_estimates(self):
+        cm = _ci_script()
+        study = simulate_study(SimulationDesign(scenario="aligned", effect=0.5, n_patients=8,
+                                                items_per_patient=10), np.random.default_rng(0))
+        total = cm.patient_totals(study).sum(axis=0)
+        se = _script()
+        assert cm.evaluate(total, "context_specificity_difference") == pytest.approx(
+            se._mean_difference(*se._specificity_cells(study)))
+        dm = study.correct_context_scores - study.context_free_scores
+        ds = study.shuffled_context_scores - study.context_free_scores
+        assert cm.evaluate(total, "context_sensitivity_difference") == pytest.approx(
+            float(np.mean(np.abs(dm) - np.abs(ds))))
+        assert cm.evaluate(total, "sign_agreement_rate") == pytest.approx(_agreement(study.delta_reference, dm))
+
+    def test_every_method_gives_an_interval_around_the_estimate(self):
+        cm = _ci_script()
+        study = simulate_study(SimulationDesign(scenario="aligned", effect=0.5, n_patients=8,
+                                                items_per_patient=10), np.random.default_rng(0))
+        per_patient = cm.patient_totals(study)
+        draws = np.random.default_rng(1).integers(0, 8, size=(200, 8))
+        theta = cm.evaluate(per_patient.sum(axis=0), "sign_agreement_rate")
+        out = cm.intervals(per_patient, "sign_agreement_rate", draws)
+        assert set(out) == set(cm.METHODS)
+        for lo, hi in out.values():
+            assert lo <= theta <= hi
+        boot = cm.evaluate(per_patient[draws].sum(axis=1), "sign_agreement_rate")
+        np.testing.assert_allclose(out["percentile"], np.quantile(boot, [0.025, 0.975]))
+
+    def test_main_writes_outputs(self, tmp_path, monkeypatch):
+        cm = _ci_script()
+        monkeypatch.setattr(cm, "build_designs", lambda: [SimulationDesign(n_patients=6, items_per_patient=5)])
+        assert cm.main(["--out", str(tmp_path), "--reps", "4", "--n-bootstrap", "50", "--workers", "1"]) == 0
+        cov = pd.read_csv(tmp_path / "coverage.csv")
+        assert set(cov["method"]) == set(cm.METHODS)
+        assert cov["n_reps"].min() >= 1
