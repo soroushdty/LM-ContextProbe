@@ -32,7 +32,7 @@ Outputs go to `output/reasoning/<run_id>/`. To use your own data, see [`docs/dat
 The code is organized into three top-level packages (full tree under [Project Structure](#project-structure)):
 
 - **`shared/`**: dataset-agnostic utilities, preprocessing, statistics, evaluation, and the adapter contracts (`shared/adapters/base.py`).
-- **`tracks/`**: the evaluation pipelines: Track 1 representation and Track 3 reasoning. Track 2 (adaptation) is planned ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)).
+- **`tracks/`**: the evaluation pipelines: Track 1 representation and Track 3 reasoning, plus Track 2 adaptation, which so far runs only a baseline that needs no model ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)).
 - **`adapters/`**: dataset adapters that translate a dataset into the framework's canonical objects. The built-in `paired_context` adapter serves both tracks.
 
 Dependencies point one way: `tracks/` and `adapters/` import from `shared/`; `shared/` imports from neither, and `adapters/` never imports from `tracks/`. Architecture tests in `tests/architecture/` enforce this.
@@ -42,7 +42,7 @@ Dependencies point one way: `tracks/` and `adapters/` import from `shared/`; `sh
 | Track | Physician analogue | Question | Status |
 |-------|--------------------|----------|--------|
 | 1 – Representation | General clinical knowledge, before any task-specific training | Is the context shift already latent in pretrained knowledge? | Available |
-| 2 – Adaptation | Learning from supervised case experience (clinical training, feedback on real cases) | Can the shift be learned from labelled cases and carried over to new patients? | Planned ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)) |
+| 2 – Adaptation | Learning from supervised case experience (clinical training, feedback on real cases) | Can the shift be learned from labelled cases and carried over to new patients? | In progress: pipeline and baseline; fine-tuning planned ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)) |
 | 3 – Reasoning | Deliberating over the chart at decision time, without changing what the model knows | Does the shift come from reasoning at decision time? | Available |
 
 - **[Track 1 — Representation](tracks/representation/README.md)** (`tracks/representation/`): embedding pipeline (default model Bio_ClinicalBERT; decoder LLMs also work, see [`shared/embeddings/`](shared/embeddings/README.md)), multilabel classifier, context-aware fusion head, patient-grouped cross-validation (leave-one-patient-out or grouped k-fold), and statistical analysis of the `directional_alignment`, `brier_improvement` and `context_specificity` endpoints. For the shuffled-context control, patients are paired and each item is also scored with the partner's context vector, by a Stage 2 head trained without either patient.
@@ -236,7 +236,7 @@ Planned work is tracked in [GitHub issues](https://github.com/soroushdty/LM-Cont
 - **Context perturbation suite**: field-level ablation, irrelevant-context insertion, field reordering, and item paraphrasing for the reasoning track, to test whether context shifts come from clinically relevant content.
 - **TRIPOD-LLM report**: an auto-filled TRIPOD-LLM checklist per run, with links to the supporting artifacts and explicit TODOs for author-only items.
 - **Multi-agent reference emulation**: blind LLM rater pairs with consensus and adjudication, mirroring the paired-physician reference design (aligned with the EviTrace multi-agent roadmap).
-- **Track 2 — Adaptation** ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)): the analogue of a physician learning from supervised case experience. A model is fine-tuned on labelled (patient context, item) cases from training patients, then evaluated on new patients under the same three conditions as Track 3. A learning curve shows how alignment with physicians grows with the number of patients learned from.
+- **Track 2 — Adaptation fine-tuning** ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)): the analogue of a physician learning from supervised case experience. The pipeline exists (`python main.py --track adaptation`) with a baseline scorer; a language model is to be fine-tuned on labelled (patient context, item) cases from training patients, then evaluated on new patients under the same three conditions as Track 3. A learning curve shows how alignment with physicians grows with the number of patients learned from.
 - **Same-model comparison across tracks** ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): one model family run frozen, fine-tuned, and prompted, so differences between tracks reflect the mechanism rather than the model.
 - **Distribution-shift evaluation**: requires a second dataset in the paired-context format.
 - **Other inputs and backends**: FHIR/OMOP ingestion, confidence-weighted or adjudicated reference aggregation, and hosted-API LLM backends.

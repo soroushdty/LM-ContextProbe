@@ -15,6 +15,10 @@ Every split holds out whole patients: a patient's rows are all in the validation
   - `lopo_splits(patient_ids)`: shorthand for leave-one-patient-out.
   - `held_out_patients(patient_ids, splits)`: the patients each fold holds out.
   - `patient_to_fold(patient_ids, splits)`: maps each patient to the fold that held it out. Fold-pure scoring uses this to score a test row with the fold whose model never saw that row's patient.
+- `context_swap.py`: for a trained model's shuffled-context condition (Track 2).
+  - `context_swap_groups(patient_ids, seed)`: deals patients into random pairs, with one group of three if the count is odd.
+  - `context_swap_partners(groups)`: each patient is given the next group member's context.
+  - `group_splits(patient_ids, groups, cv)`: applies `cv` to whole groups, so a held-out patient's shuffled-context partner is held out too. A model that had seen the partner's context but not the patient's own would treat the two conditions differently for reasons other than their content.
 
 ## Schemes
 

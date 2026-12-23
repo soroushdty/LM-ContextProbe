@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Track 2 (adaptation): pipeline and baseline** (#13). `python main.py --track adaptation` learns from labelled cases of training patients and scores held-out patients under Track 3's three conditions. Track 3's endpoint analysis then runs on the cross-fitted scores.
+  - A fold's model learns from training-fold patients only: the training sheet's context-free labels and the paired rows' correct-context labels with the patient's own context. The paired-context adapter gains `load_adaptation_dataset()`, which also returns the aggregated training sheet.
+  - Patients are dealt into random pairs, and each patient's shuffled context is its partner's. Folds hold out whole pairs (`shared.cv.context_swap`), so the model has seen neither context it is compared on. This is the bias Track 1's leave-pair-out heads avoid (#11), here at no extra cost. A leakage check runs on every fold.
+  - The only scorer so far is `item_mean`, a baseline that ignores what the context says; its `context_specificity` is null by construction. Fine-tuning a language model and the learning curve are next.
+  - Outputs: score CSVs in Track 3's format, `folds.csv`, `endpoints.json` and the usual manifests. Config: `configs/adaptation_config.yaml`.
+
 ## 0.2.0 — unreleased
 
 The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.

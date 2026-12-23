@@ -80,6 +80,38 @@ class PairedDataset:
         return self.label_space.keys()
 
 
+@dataclass
+class ContextFreeRows:
+    """Reference consensus labels from the training sheet (no patient context).
+
+    The training sheet holds context-free labels for items that are not
+    part of the paired evaluation. Track 2 (adaptation) learns from the rows
+    of training-fold patients.
+
+    Attributes
+    ----------
+    patient_ids : np.ndarray
+        Shape (M,). Context entity identifier for each row.
+    item_texts : np.ndarray
+        Shape (M,). Task instance text for each row.
+    labels : np.ndarray
+        Shape (M, C). Mean of the reference observers' labels, in the column
+        order of the paired dataset's ``category_names``.
+    """
+
+    patient_ids: np.ndarray
+    item_texts: np.ndarray
+    labels: np.ndarray
+
+
+@dataclass
+class AdaptationDataset:
+    """The paired evaluation rows plus the context-free training rows."""
+
+    paired: PairedDataset
+    context_free_training: ContextFreeRows
+
+
 # ---------------------------------------------------------------------------
 # PairedContextReasoningAdapter
 # ---------------------------------------------------------------------------
@@ -188,12 +220,47 @@ class PairedContextReasoningAdapter:
         PairedDataset
             The reasoning-ready dataset with consensus arrays.
         """
-        cmap = self._column_map
-
         # Step 1: Load and aggregate
         _train_df, context_free_agg, correct_context_agg = (
             self._dataset_adapter.load_and_aggregate()
         )
+        return self._paired_dataset(context_free_agg, correct_context_agg)
+
+    def load_adaptation_dataset(self) -> AdaptationDataset:
+        """Load the paired dataset and the aggregated training sheet.
+
+        The workbook is read once. Training-sheet rows are aggregated over
+        reference observers with the same policy as the paired sheets.
+
+        Returns
+        -------
+        AdaptationDataset
+            The reasoning-ready paired dataset and the context-free
+            training rows.
+        """
+        train_df, context_free_agg, correct_context_agg = (
+            self._dataset_adapter.load_and_aggregate()
+        )
+        cmap = self._column_map
+        train_agg = self._reference_adapter.aggregate(
+            train_df, class_cols=self._class_cols
+        ).sort_values(
+            by=[cmap.context_entity_col, cmap.task_instance_col], kind="mergesort"
+        ).reset_index(drop=True)
+        return AdaptationDataset(
+            paired=self._paired_dataset(context_free_agg, correct_context_agg),
+            context_free_training=ContextFreeRows(
+                patient_ids=train_agg[cmap.context_entity_col].to_numpy(),
+                item_texts=train_agg[cmap.task_instance_col].to_numpy(dtype=str),
+                labels=train_agg[self._class_cols].to_numpy(dtype=float),
+            ),
+        )
+
+    def _paired_dataset(
+        self, context_free_agg: pd.DataFrame, correct_context_agg: pd.DataFrame
+    ) -> PairedDataset:
+        """Align the aggregated paired sheets and build the DTO."""
+        cmap = self._column_map
 
         # Step 2: Align frames by (entity, task_instance) keys
         context_free_aligned, correct_context_aligned = self._align_frames(

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """main.py — Thin CLI dispatcher for the clinical context-shift evaluation framework.
 
-Selects a track (representation or reasoning) and delegates to the
+Selects a track (representation, adaptation or reasoning) and delegates to the
 corresponding runner. No pipeline logic lives here.
 
 Usage:
-    python main.py --track {representation,reasoning} [-- <runner_args>...]
+    python main.py --track {representation,adaptation,reasoning} [-- <runner_args>...]
 
 Examples:
     python main.py --track representation -- --config configs/main_config.yaml
     python main.py --track reasoning -- --config configs/reasoning_config.yaml --dry_run
+    python main.py --track adaptation -- --config configs/adaptation_config.yaml
     python main.py --help
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ import traceback
 # Maps track names → (module_path, function_name)
 _TRACK_DISPATCH: dict[str, tuple[str, str]] = {
     "representation": ("tracks.representation.runner", "main"),
+    "adaptation": ("tracks.adaptation.runner", "main"),
     "reasoning": ("tracks.reasoning.run_reasoning", "main"),
 }
 

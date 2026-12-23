@@ -1,0 +1,53 @@
+# Track 2 (adaptation): learn context integration from labelled cases (#13).
+#
+#   python main.py --track adaptation -- --config configs/adaptation_config.yaml
+
+# What learns from each fold's training patients. Available: item_mean, a
+# baseline that scores an item with its mean training label with and without
+# context and ignores what the context says (a non-specific model).
+# Fine-tuning a language model is planned (#13).
+scorer:
+  name: item_mean
+
+# Patients are dealt into random pairs (one group of three if the count is
+# odd), and each patient's shuffled context is its partner's. Folds hold out
+# whole pairs, so a held-out patient's shuffled context is never one the model
+# was trained on. `lopo` here means one fold per pair; `group_kfold` deals the
+# pairs into n_splits folds.
+cv:
+  outer: {scheme: lopo}
+shuffled_context_seed: 123
+global_seed: 42
+
+bootstrap_seed: 42
+permutation_seed: 42
+n_bootstrap_resamples: 1000
+n_permutations: 10000
+
+# Set to true to skip the check that an item's text does not appear in the
+# patient's context.
+skip_label_leakage_check: false
+
+output_dir: output/adaptation
+
+# Same data section as configs/reasoning_config.yaml.
+data:
+  dataset_path: examples/synthetic/dataset.xlsx
+  patient_summaries_path: examples/synthetic/patient_summaries.json
+  train_sheet: train
+  test_sheet: test
+  interview_sheet: interview
+  patient_col: Patient
+  physician_col: Physician
+  item_col: Item
+  classes:
+    - Behavioral health
+    - Diagnoses
+    - Disabilities
+    - Infectious diseases
+    - Genetics
+    - Medications
+    - Sexual and reproductive health
+    - Social determinants of health
+    - Violence
+    - Other
