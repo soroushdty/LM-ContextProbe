@@ -1,6 +1,6 @@
 # Simulation study of the endpoints
 
-How often does each endpoint test reject when nothing is there, how much power does it have when something is, and do its confidence intervals cover the truth? None of this can be read off one study, so this page reports a simulation in which the truth is planted. It describes protocol v1 as of [#42](https://github.com/soroushdty/LM-ContextProbe/issues/42) and [#44](https://github.com/soroushdty/LM-ContextProbe/issues/44).
+How often does each endpoint test reject when nothing is there, how much power does it have when something is, and do its confidence intervals cover the truth? None of this can be read off one study, so this page reports a simulation in which the truth is planted. It describes protocol v1 as of [#42](https://github.com/soroushdty/LM-ContextProbe/issues/42), [#44](https://github.com/soroushdty/LM-ContextProbe/issues/44) and [#41](https://github.com/soroushdty/LM-ContextProbe/issues/41).
 
 The study feeds simulated scores straight to the endpoint code: Track 3's `HypothesisAnalyzer` and Track 1's `statistical/hypotheses`. It validates the statistics and tests, not the pipelines that produce the scores. In particular it says nothing about Track 1's Stage 2 training, apart from the separate leave-pair-out simulation described under Track 1's shuffled-context condition in [`methodology.md`](methodology.md).
 
@@ -11,12 +11,14 @@ python scripts/simulate_endpoints.py --out output/simulation          # full stu
 python scripts/simulate_endpoints.py --quick --out /tmp/sim            # smoke test, seconds
 python scripts/simulate_endpoints.py --figures-only --out output/simulation
 python scripts/compare_candidate_tests.py --out output/candidate_tests # alternatives not adopted, ~27 min on 16 cores
+python scripts/compare_ci_methods.py --out output/ci_methods           # CI methods compared for #41, ~2 min on 16 cores
 ```
 
-The run on this page used seed 2026 and took 128 minutes on 16 cores. New designs are added at the end of the grid, so every design of the previous version of this page has the same replicates, and every test that did not change gives exactly the same rejection rates. Between the two runs, only these changed:
+The run on this page used seed 2026 and took 117 minutes on 16 cores. New designs are added at the end of the grid, so every design of an earlier version of this page has the same replicates, and every test that did not change gives exactly the same rejection rates. Compared with the run for #40, only these changed:
 - `context_specificity`'s statistic and test (#42).
 - The removal of Track 1's CMH permutation test (#44).
 - The cell-level t-test of `context_specificity`, which now compares sign agreement.
+- The patient-cluster CIs (#41). Their resamples are the same; only the interval computed from them changed. The rejection rates are identical to the run before #41.
 
 The settings, the generator's parameters and the Monte Carlo truths used for coverage are in [`simulation/design.json`](simulation/design.json). The summary tables are [`simulation/rejection_rates.csv`](simulation/rejection_rates.csv) and [`simulation/ci_coverage.csv`](simulation/ci_coverage.csv). The per-replicate file (`replicates.csv`, 99 MB) is not committed; the command above recreates it exactly. The alternatives compared in `scripts/compare_candidate_tests.py` are in [`simulation/candidate_tests/`](simulation/candidate_tests/) (500 replicates and 500 permutations per design).
 
@@ -170,16 +172,41 @@ Directional alignment, class correspondence, Brier improvement and `context_spec
 
 ![Coverage of nominal 95% CIs](simulation/figures/ci_coverage.png)
 
-The context-specificity difference (in sign agreement) has a known true value. It is 0 when correct and shuffled context are exchangeable, and otherwise a Monte Carlo estimate from 4,000 patients. It is undefined at *a* = 1.0, so those designs are left out. Coverage of its nominal 95% patient-cluster bootstrap CI, averaged over scenarios:
+The context-specificity difference (in sign agreement) has a known true value. It is 0 when correct and shuffled context are exchangeable, and otherwise a Monte Carlo estimate from 4,000 patients. It is undefined at *a* = 1.0, so those designs are left out. Coverage of its nominal 95% patient-cluster bootstrap CI, averaged over scenarios (model patient SD 0.3):
 
-| Items per patient | 6 patients | 10 | 20 | 40 |
-|-------------------|-----------|----|----|----|
-| 10 | 0.863 | 0.893 | 0.922 | 0.934 |
-| 30 | 0.862 | 0.906 | 0.923 | 0.933 |
+| Items per patient | Interval | 6 patients | 10 | 20 | 40 |
+|-------------------|----------|-----------|----|----|----|
+| 10 | **t-interval with the bootstrap SE** | **0.950** | **0.947** | **0.948** | **0.949** |
+| 10 | Percentile (before #41) | 0.863 | 0.893 | 0.922 | 0.934 |
+| 30 | **t-interval with the bootstrap SE** | **0.954** | **0.955** | **0.949** | **0.948** |
+| 30 | Percentile (before #41) | 0.862 | 0.906 | 0.923 | 0.933 |
 
-With 6–10 patients, the percentile bootstrap over patients undercovers. Read a "95%" interval from such a study as roughly a 90% interval. The mean-alignment difference before #42 covered slightly better (0.871–0.946).
+The percentile bootstrap over patients undercovered, most with fewer than about 20 patients; with 6–10, a "95%" interval was roughly a 90% interval. The interval adopted in #41 (next section) covers at the nominal rate from 6 patients on. Across single designs it covers 0.905–0.985. With 200 replicates per design the Monte Carlo SE is about 0.015, and 7 of 212 designs fall more than two SEs below 0.95, close to the 5 expected by chance. The price is width: with 6 patients the intervals are 1.47 times as wide as the percentile intervals, with 10 patients 1.23, with 40 patients 1.05.
 
-The context-sensitivity difference covers at 0.91–0.98 with the patient-cluster bootstrap. In the `attenuated` scenario alone it ranges from 0.85 to 0.995 across designs.
+The context-sensitivity difference's CI is conservative. Averaged over scenarios it covers 0.97–0.99 (0.91–0.98 with the percentile interval), and 0.925–1.0 across designs. Every interval method in the next section overcovers it, with 40 patients as with 6. The likely reason is that the patients are not independent. A patient's shuffled-context shift comes from another patient's context, which also drives that patient's correct-context shift, and the two enter the difference with opposite signs. Patients' contributions are therefore negatively correlated, and the difference varies less than resampling independent patients assumes.
+
+### Choice of interval
+
+`scripts/compare_ci_methods.py` ([#41](https://github.com/soroushdty/LM-ContextProbe/issues/41)) computes six 95% intervals from the same patient-cluster resamples of each simulated study. It uses 80 designs (the six scenarios and the strong-patient-effect designs, at 6–40 patients and 10 or 30 items), 1,000 replicates per design and 1,000 resamples. Each method needs only the statistic computed on a set of patients, so it applies to every CI in the code. Results are in [`simulation/ci_methods/`](simulation/ci_methods/).
+
+Coverage of the context-specificity difference, averaged over scenarios (10 items per patient, model patient SD 0.3), and width relative to the percentile interval:
+
+| Interval | 6 patients | 10 | 20 | 40 | Width, 6 patients | 40 |
+|---|---|---|---|---|---|---|
+| Percentile (before #41) | 0.871 | 0.907 | 0.922 | 0.935 | 1 | 1 |
+| BCa | 0.869 | 0.899 | 0.921 | 0.935 | 1.03 | 1.00 |
+| Expanded percentile (Hesterberg) | 0.935 | 0.942 | 0.945 | 0.947 | 1.36 | 1.04 |
+| Jackknife SE, t(P−1) | 0.953 | 0.950 | 0.950 | 0.949 | 1.46 | 1.05 |
+| **Bootstrap SE × √(P/(P−1)), t(P−1)** | **0.953** | **0.950** | **0.948** | **0.949** | **1.46** | **1.05** |
+| Bootstrap-t (jackknife SE in each resample) | 0.949 | 0.947 | 0.945 | 0.948 | 1.83 | 1.05 |
+
+The pattern is the same for the sign-agreement rate and Track 1's Brier improvement, and at model patient SD 2.0. Over every design, excluding the context-sensitivity difference (above), the percentile interval covers 0.82–0.97 and BCa 0.83–0.96. The expanded percentile covers 0.91–0.98, and the two t-intervals with a jackknife or bootstrap SE 0.93–0.98. With 6 patients the bootstrap-SE interval misses on either side about equally often (2.7% and 2.3%).
+
+- BCa corrects bias and skewness, but the percentile interval's problem here is that it is too narrow: the bootstrap underestimates the spread with few clusters.
+- The bootstrap-t interval covers as well as the t-intervals but is up to 1.8 times as wide, and it is unstable. With 6 patients, a resample can repeat one patient so often that its standard error is near zero.
+- The two t-intervals perform alike. The bootstrap SE is used because it reuses the resamples and stays valid for the non-smooth statistics that also go through `patient_block_bootstrap` (ECE, F1, Wasserstein distance), where the jackknife SE is known to fail.
+
+The chosen interval is symmetric, so for a rate it can extend past 0 or 1. Such intervals are clipped to the statistic's range, which cannot change coverage.
 
 ### Why the patient clustering matters
 
@@ -197,7 +224,7 @@ With the default, weak model patient effect, ignoring the clustering costs littl
 
 The swap test holds its level with 6–40 patients at every SD (2.0–5.0%). The studentized sign-agreement permutation tests become conservative as the model's patient effect grows. Track 1's pooled and per-class tests do the same (40 patients: 0.046 → 0.000 and 0.036 → 0.004); see [below](#directional-alignment-under-a-strong-model-patient-effect).
 
-At SD 1.0 and 2.0, item-level coverage of the context-specificity difference falls to 0.89–0.93, while patient-cluster coverage is 0.95–0.96 once there are 20 or more patients.
+At SD 1.0 and 2.0 with 30 items per patient, item-level coverage of the context-specificity difference falls to 0.90–0.93, while patient-cluster coverage is 0.95–0.97 at every number of patients (0.89–0.95 with the percentile interval before #41).
 
 ### A factor shared by a row's categories
 
@@ -267,5 +294,5 @@ Permuting within score bands rejects too often. Leaving out floor and ceiling ce
 - **One generative model.** The rates above hold for this model of observers and scores. Different variance components, label rates or score rounding give different numbers; the script's parameters make that easy to explore.
 - **Planted effects are not comparable across scenarios.** *d* in `aligned` and *a* in the attenuated scenarios are different scales, and the simulation cannot say what sizes real models show. Its power tables say how large an effect each test needs, not how often real effects are that large.
 - **Directional alignment is conservative under a strong model patient effect** with rounded scores (above, [#45](https://github.com/soroushdty/LM-ContextProbe/issues/45)).
-- **Small-sample CIs.** With fewer than about 20 patients the patient-cluster percentile bootstrap undercovers (above). A bias-corrected or studentized cluster bootstrap could do better; this has not been tried.
+- **Small-sample CIs.** With 6–10 patients the patient-cluster CIs cover at the nominal rate only because they are wider (1.2–1.5 times the percentile interval, [#41](https://github.com/soroushdty/LM-ContextProbe/issues/41)). The t-interval assumes the statistic is roughly normal across patients; with fewer than 6 patients, or a statistic dominated by one or two patients, this has not been checked. The context-sensitivity difference's CI is conservative (above).
 - **Scores only.** Pipeline effects, such as Track 1's Stage 2 training or LLM parse failures, are outside this study.
