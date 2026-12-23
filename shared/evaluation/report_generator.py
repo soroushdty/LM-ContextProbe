@@ -100,7 +100,7 @@ class ReportGenerator:
         ``mean_delta_physician``, ``mean_delta_llm``.
     h4_result:
         Dict returned by ``HypothesisAnalyzer.compute_h4``.
-        Expected keys: ``mean_diff``, ``ci_lower``, ``ci_upper``,
+        Expected keys: ``sign_agreement_difference``, ``mean_diff``, ``ci_lower``, ``ci_upper``,
         ``p_value``.
     model_id:
         candidate_id — Hugging Face model identifier (e.g.
@@ -458,6 +458,7 @@ class ReportGenerator:
             ]
             return "\n".join(lines)
 
+        difference = _fmt(h4.get("sign_agreement_difference"))
         mean_diff = _fmt(h4.get("mean_diff"))
         ci = _fmt_ci(h4.get("ci_lower"), h4.get("ci_upper"))
         p_val = _fmt_p(h4.get("p_value"))
@@ -468,9 +469,11 @@ class ReportGenerator:
             "produces greater directional alignment with reference_observer deltas "
             "(delta_reference) than shuffled (mismatched) context "
             "(restricted to cells where delta_reference ≠ 0).\n",
-            f"- **Mean alignment difference (correct − shuffled):** {mean_diff}  ",
+            f"- **Sign-agreement difference (correct − shuffled):** {difference}  ",
             f"- **95% CI:** {ci}  ",
-            f"- **Patient-cluster sign-flip p-value:** {p_val}",
+            f"- **Patient-cluster swap-test p-value:** {p_val}  ",
+            f"- **Mean alignment difference (descriptive; also responds to how far "
+            f"the model moves):** {mean_diff}",
         ]
 
         return "\n".join(lines)
@@ -516,8 +519,8 @@ class ReportGenerator:
                 _fmt_p(h3.get("p_value")),
             ),
             (
-                f"{CONTEXT_SPECIFICITY.title} (correct − shuffled mean diff)",
-                _fmt(h4.get("mean_diff")) if h4.get("status") != "skipped" else "Skipped",
+                f"{CONTEXT_SPECIFICITY.title} (correct − shuffled sign agreement)",
+                _fmt(h4.get("sign_agreement_difference")) if h4.get("status") != "skipped" else "Skipped",
                 _fmt_ci(h4.get("ci_lower"), h4.get("ci_upper")) if h4.get("status") != "skipped" else "—",
                 _fmt_p(h4.get("p_value")) if h4.get("status") != "skipped" else "—",
             ),

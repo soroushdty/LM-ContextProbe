@@ -434,12 +434,11 @@ def run_statistical_analysis(
     h1_cmh = h1_cmh_test(
         delta_p, delta_m, eligible_classes, class_list,
         patient_ids=patient_ids, n_permutations=n_permutations, perm_rng=perm_rng,
-        null_rng=null_rng,
     )
     _save_json(output_dir / "directional_alignment_cmh.json", h1_cmh)
     logger.info(
-        "Directional alignment CMH: OR=%.3f, p=%.4f, permutation p=%.4f",
-        h1_cmh["common_odds_ratio"], h1_cmh["p_cmh"], h1_cmh["p_permutation"],
+        "Directional alignment CMH (descriptive): OR=%.3f, p=%.4f",
+        h1_cmh["common_odds_ratio"], h1_cmh["p_cmh"],
     )
 
     # ------------------------------------------------------------------
@@ -465,8 +464,8 @@ def run_statistical_analysis(
         )
         _save_csv(output_dir / "context_specificity_per_class.csv", spec_df)
         logger.info(
-            "Context specificity pooled: alignment difference=%.4f, p=%.4f",
-            spec_pooled["mean_alignment_difference"], spec_pooled["p_value"],
+            "Context specificity pooled: sign-agreement difference=%.4f, p=%.4f",
+            spec_pooled["sign_agreement_difference"], spec_pooled["p_value"],
         )
     else:
         logger.info("Context specificity skipped: no shuffled-context predictions.")

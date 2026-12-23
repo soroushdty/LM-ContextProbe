@@ -1,10 +1,10 @@
-"""Tests for shared.statistical.cluster_tests.cluster_sign_flip_test (#16)."""
+"""Tests for the patient-cluster tests in shared.statistical.cluster_tests (#16, #42)."""
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from shared.statistical.cluster_tests import cluster_sign_flip_test
+from shared.statistical.cluster_tests import cluster_sign_flip_test, cluster_swap_test
 
 
 def _cell_level_sign_flip(values, n_permutations, rng):
@@ -86,15 +86,60 @@ def test_false_positive_rate_under_within_patient_correlation():
 # Callers
 # ---------------------------------------------------------------------------
 
-def test_h4_permutation_flips_whole_patients():
-    """Regression for #16: the old test flipped each cell independently and
-    returned p = 0.0 here; with three patients the exact p is 1/8."""
-    from shared.evaluation.hypothesis_analyzer import permutation_test_h4
+def test_context_specificity_swaps_whole_patients():
+    """Regression for #16: an item-level test returned p = 0.0 here; with
+    three patients the exact p is 1/8."""
+    from shared.evaluation.hypothesis_analyzer import context_specificity_test
 
     ids = np.repeat(["p1", "p2", "p3"], 50)
-    p = permutation_test_h4(np.ones(ids.size), np.zeros(ids.size), ids,
-                            n_permutations=10_000, rng=np.random.default_rng(0))
-    assert p == pytest.approx(1 / 8)
+    dp = np.ones((ids.size, 1))
+    res = context_specificity_test(dp, -dp, dp, ids, n_bootstrap=20, n_permutations=10_000,
+                                   permutation_rng=np.random.default_rng(0))
+    assert res["sign_agreement_difference"] == 1.0
+    assert res["p_value"] == pytest.approx(1 / 8)
+
+
+class TestClusterSwapTest:
+    def test_exact_floor(self):
+        one, zero = np.full(6, 5.0), np.zeros(6)
+        p = cluster_swap_test(one, one, zero, one)
+        assert p == pytest.approx(2.0 ** -6)
+
+    def test_identical_conditions_give_one(self):
+        s, t = np.array([1.0, 2.0, 3.0]), np.array([4.0, 4.0, 4.0])
+        assert cluster_swap_test(s, t, s, t) == 1.0
+
+    def test_undefined_rate_and_too_few_clusters_give_nan(self):
+        s, t = np.array([1.0, 2.0]), np.array([4.0, 4.0])
+        assert np.isnan(cluster_swap_test(s, t, np.zeros(2), np.zeros(2)))
+        assert np.isnan(cluster_swap_test(s[:1], t[:1], s[:1], t[:1]))
+
+    def test_rates_are_pooled_over_their_own_cells(self):
+        """Not a mean of per-cluster rates, and the trials may differ."""
+        p = cluster_swap_test(np.array([9.0, 0.0]), np.array([10.0, 1.0]),
+                              np.array([0.0, 1.0]), np.array([1.0, 2.0]))
+        # Keep both: 9/11 - 1/3 = 0.485.  Swap both: -0.485.
+        # Swap the first: 0/2 - 10/12 = -0.833.  Swap the second: 10/12 - 0/2 = 0.833.
+        # Two of the four patterns are >= 0.485.
+        assert p == pytest.approx(2 / 4)
+
+    def test_monte_carlo_path_is_seeded_and_valid(self):
+        rng = np.random.default_rng(0)
+        s_a, s_b = rng.binomial(10, 0.7, 30).astype(float), rng.binomial(10, 0.5, 30).astype(float)
+        t = np.full(30, 10.0)
+        p1 = cluster_swap_test(s_a, t, s_b, t, 500, np.random.default_rng(1))
+        p2 = cluster_swap_test(s_a, t, s_b, t, 500, np.random.default_rng(1))
+        assert p1 == p2
+        assert 1 / 501 <= p1 < 0.01
+
+    def test_level_under_the_null(self):
+        rng = np.random.default_rng(3)
+        ps = []
+        for _ in range(400):
+            t_a, t_b = rng.integers(1, 20, 12).astype(float), rng.integers(1, 20, 12).astype(float)
+            s_a, s_b = rng.binomial(t_a.astype(int), 0.6).astype(float), rng.binomial(t_b.astype(int), 0.6).astype(float)
+            ps.append(cluster_swap_test(s_a, t_a, s_b, t_b, 2000, rng))
+        assert 0.02 < np.mean(np.array(ps) < 0.05) < 0.09
 
 
 def _track1_inputs():
@@ -151,29 +196,30 @@ def test_h1_per_class_drift_is_chance_not_evidence():
     assert (df["perm_p"] > 0.05).all()
 
 
-def test_h1_cmh_permutation_p_ignores_drift():
-    from tracks.representation.statistical.hypotheses.h1 import h1_cmh_test
+def test_pooled_permutation_ignores_drift_where_the_cmh_reference_does_not():
+    from tracks.representation.statistical.hypotheses.h1 import h1_cmh_test, h1_permutation_test
 
     dp, dm, pids, classes = _drift_inputs()
-    res = h1_cmh_test(dp, dm, classes, classes, patient_ids=pids,
-                      n_permutations=999, null_rng=np.random.default_rng(2))
-    assert res["p_cluster"] < 0.05  # reference test against 0.5 is fooled
-    assert res["p_permutation"] > 0.05
+    cmh = h1_cmh_test(dp, dm, classes, classes, patient_ids=pids, n_permutations=999)
+    assert cmh["p_cluster"] < 0.05  # reference test against 0.5 is fooled
+    pooled = h1_permutation_test(dp, dm, pids, n_permutations=999, rng=np.random.default_rng(2), n_resamples=20)
+    assert pooled["p_value"] > 0.05
 
     dp, dm, pids, classes = _track1_inputs()
-    res = h1_cmh_test(dp, dm, classes, classes, patient_ids=pids,
-                      n_permutations=999, null_rng=np.random.default_rng(2))
-    assert res["p_permutation"] == pytest.approx(1 / 1000)
+    pooled = h1_permutation_test(dp, dm, pids, n_permutations=999, rng=np.random.default_rng(2), n_resamples=20)
+    assert pooled["p_value"] == pytest.approx(1 / 1000)
 
 
-def test_h1_cmh_reports_cluster_p_only_with_patient_ids():
+def test_h1_cmh_has_no_permutation_p_value():
+    """A permutation test of the odds ratio does not hold its level (#44)."""
     from tracks.representation.statistical.hypotheses.h1 import h1_cmh_test
 
     dp, dm, pids, classes = _track1_inputs()
     no_ids = h1_cmh_test(dp, dm, classes, classes)
-    assert np.isnan(no_ids["p_cluster"]) and np.isnan(no_ids["p_permutation"])
+    assert np.isnan(no_ids["p_cluster"])
     res = h1_cmh_test(dp, dm, classes, classes, patient_ids=pids)
     assert res["p_cluster"] == pytest.approx(1 / 256)
+    assert "p_permutation" not in res and "p_permutation" not in no_ids
 
 
 def test_h2_per_class_has_cluster_p():

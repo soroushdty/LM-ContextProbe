@@ -58,6 +58,7 @@ from shared.evaluation.hypothesis_analyzer import (
     context_specificity_test,
 )
 from shared.simulation import SimulationDesign, simulate_study
+from shared.statistical.cluster_tests import cluster_sign_flip_test
 from shared.statistical.delta import confirmatory_eligible_classes
 from tracks.representation.statistical.hypotheses.context_specificity import (
     context_specificity_pooled,
@@ -77,18 +78,18 @@ TESTS: list[tuple[str, str, str, str]] = [
     ("track3", "context_sensitivity", "sign_flip_vs_shuffled", "confirmatory"),
     ("track3", "directional_alignment", "within_patient_permutation", "confirmatory"),
     ("track3", "class_correspondence", "category_permutation", "confirmatory"),
-    ("track3", "context_specificity", "sign_flip", "confirmatory"),
+    ("track3", "context_specificity", "patient_swap", "confirmatory"),
     ("track3", "context_specificity", "cell_level_t_test", "reference"),
+    ("track3", "context_specificity", "mean_alignment_sign_flip", "reference"),
     ("track1", "directional_alignment", "per_class_permutation_bh", "confirmatory"),
     ("track1", "directional_alignment", "per_class_sign_flip_vs_half_bh", "reference"),
     ("track1", "directional_alignment", "per_class_binomial_bh", "reference"),
     ("track1", "directional_alignment", "pooled_permutation", "confirmatory"),
-    ("track1", "directional_alignment", "cmh_permutation", "confirmatory"),
     ("track1", "directional_alignment", "cmh_sign_flip_vs_half", "reference"),
     ("track1", "directional_alignment", "cmh_asymptotic", "reference"),
     ("track1", "brier_improvement", "per_class_sign_flip_bh", "confirmatory"),
     ("track1", "brier_improvement", "per_class_wilcoxon_bh", "reference"),
-    ("track1", "context_specificity", "pooled_sign_flip", "confirmatory"),
+    ("track1", "context_specificity", "pooled_patient_swap", "confirmatory"),
 ]
 _ROLE = {(t, e, n): r for t, e, n, r in TESTS}
 
@@ -114,28 +115,35 @@ def _family_p(df: pd.DataFrame, column: str) -> float:
     return float(np.min(_bh_correct(p)))
 
 
-def _cells(study):
-    """Cell-level arrays for the CI quantities, restricted as the endpoints are."""
+def _specificity_cells(study):
+    """Sign agreement of each moved cell, with correct and with shuffled context."""
     dp = study.delta_reference
+    agree = []
+    for scores in (study.correct_context_scores, study.shuffled_context_scores):
+        delta = scores - study.context_free_scores
+        moved = (dp != 0) & (delta != 0)
+        agree.append((np.sign(dp) == np.sign(delta))[moved].astype(float))
+    return agree[0], agree[1]
+
+
+def _sensitivity_cells(study):
     dm = study.correct_context_scores - study.context_free_scores
     ds = study.shuffled_context_scores - study.context_free_scores
-    pids = np.broadcast_to(study.patient_ids[:, None], dp.shape)
-    nz = dp != 0
-    spec = (np.sign(dp) * (dm - ds))[nz]
-    sens = (np.abs(dm) - np.abs(ds)).ravel()
-    return {
-        "context_specificity_difference": (spec, pids[nz]),
-        "context_sensitivity_difference": (sens, pids.ravel()),
-    }
+    return (np.abs(dm) - np.abs(ds)).ravel()
 
 
-def _item_level_ci(values: np.ndarray, n_bootstrap: int, rng: np.random.Generator) -> tuple[float, float]:
-    """Percentile bootstrap CI that resamples cells as if they were independent."""
-    if values.size < 2:
-        return float("nan"), float("nan")
-    idx = rng.integers(0, values.size, size=(n_bootstrap, values.size))
-    means = values[idx].mean(axis=1)
-    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+def _mean_difference(a: np.ndarray, b: np.ndarray) -> float:
+    return float(a.mean() - b.mean()) if a.size and b.size else float("nan")
+
+
+def _item_level_ci(draw, n_bootstrap: int) -> tuple[float, float]:
+    """Percentile CI of ``draw()``, which resamples cells as if they were independent."""
+    values = np.array([draw() for _ in range(n_bootstrap)])
+    return float(np.percentile(values, 2.5)), float(np.percentile(values, 97.5))
+
+
+def _resample(values: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    return values[rng.integers(0, values.size, size=values.size)]
 
 
 def evaluate_study(study, *, n_bootstrap: int, n_permutations: int, seed: int,
@@ -181,10 +189,16 @@ def evaluate_study(study, *, n_bootstrap: int, n_permutations: int, seed: int,
         dm, ds, dp, pids, n_bootstrap=n_bootstrap, n_permutations=n_permutations,
         bootstrap_rng=rngs[1], permutation_rng=rngs[2],
     )
-    add("track3", "context_specificity", "sign_flip", h4["mean_diff"], h4["p_value"])
-    spec_cells, _ = _cells(study)["context_specificity_difference"]
-    t_p = stats.ttest_1samp(spec_cells, 0.0, alternative="greater").pvalue if spec_cells.size > 1 else np.nan
-    add("track3", "context_specificity", "cell_level_t_test", h4["mean_diff"], t_p)
+    add("track3", "context_specificity", "patient_swap", h4["sign_agreement_difference"], h4["p_value"])
+    agree_c, agree_s = _specificity_cells(study)
+    t_p = (stats.ttest_ind(agree_c, agree_s, equal_var=False, alternative="greater").pvalue
+           if agree_c.size > 1 and agree_s.size > 1 else np.nan)
+    add("track3", "context_specificity", "cell_level_t_test", h4["sign_agreement_difference"], t_p)
+    # The statistic before #42: it also responds to how far the model moves.
+    nz = dp != 0
+    alignment = (np.sign(dp) * (dm - ds))[nz]
+    add("track3", "context_specificity", "mean_alignment_sign_flip", h4["mean_diff"], cluster_sign_flip_test(
+        alignment, np.broadcast_to(pids[:, None], dp.shape)[nz], n_permutations, rngs[2]))
 
     # --- Track 1 ---
     eligible, _ = confirmatory_eligible_classes(dp, classes, min_nonzero=min_nonzero)
@@ -203,17 +217,16 @@ def evaluate_study(study, *, n_bootstrap: int, n_permutations: int, seed: int,
         )
         cmh = h1_cmh_test(
             dp, dm, eligible, classes, patient_ids=pids, n_permutations=n_permutations,
-            perm_rng=rngs[4], null_rng=rngs[5],
+            perm_rng=rngs[4],
         )
         spec1 = context_specificity_pooled(
             dp, dm, ds, pids, eligible, classes, n_resamples=n_bootstrap,
             n_permutations=n_permutations, rng=rngs[6],
         )
         add("track1", "directional_alignment", "pooled_permutation", pooled["aggregate_rate"], pooled["p_value"])
-        add("track1", "directional_alignment", "cmh_permutation", cmh["common_odds_ratio"], cmh["p_permutation"])
         add("track1", "directional_alignment", "cmh_sign_flip_vs_half", cmh["common_odds_ratio"], cmh["p_cluster"])
         add("track1", "directional_alignment", "cmh_asymptotic", cmh["common_odds_ratio"], cmh["p_cmh"])
-        add("track1", "context_specificity", "pooled_sign_flip", spec1["mean_alignment_difference"], spec1["p_value"])
+        add("track1", "context_specificity", "pooled_patient_swap", spec1["sign_agreement_difference"], spec1["p_value"])
     brier = h2_wilcoxon_per_class(
         cf, cc, study.reference_correct_context, classes, pids, n_bootstrap, rngs[3],
         n_permutations=n_permutations, perm_rng=rngs[4],
@@ -224,20 +237,27 @@ def evaluate_study(study, *, n_bootstrap: int, n_permutations: int, seed: int,
     add("track1", "brier_improvement", "per_class_wilcoxon_bh", improvement, _family_p(brier, "wilcoxon_p"))
 
     # --- CIs ---
-    ci_rows: list[dict] = []
-    cells = _cells(study)
+    sens = _sensitivity_cells(study)
+    item_level = {
+        "context_specificity_difference": (
+            (lambda: _mean_difference(_resample(agree_c, rngs[7]), _resample(agree_s, rngs[7])))
+            if agree_c.size and agree_s.size else None
+        ),
+        "context_sensitivity_difference": lambda: float(_resample(sens, rngs[7]).mean()),
+    }
     cluster_ci = {
-        "context_specificity_difference": (h4["mean_diff"], h4["ci_lower"], h4["ci_upper"]),
+        "context_specificity_difference": (h4["sign_agreement_difference"], h4["ci_lower"], h4["ci_upper"]),
         "context_sensitivity_difference": (
             h1["mean_abs_delta_difference"], h1["ci_lower_difference"], h1["ci_upper_difference"],
         ),
     }
+    ci_rows: list[dict] = []
     for quantity in CI_QUANTITIES:
-        values, _ = cells[quantity]
         est, lo, hi = cluster_ci[quantity]
         ci_rows.append({"quantity": quantity, "method": "patient_cluster", "estimate": est,
                         "ci_lower": lo, "ci_upper": hi})
-        lo_i, hi_i = _item_level_ci(values, n_bootstrap, rngs[7])
+        draw = item_level[quantity]
+        lo_i, hi_i = _item_level_ci(draw, n_bootstrap) if draw is not None else (float("nan"), float("nan"))
         ci_rows.append({"quantity": quantity, "method": "item_level", "estimate": est,
                         "ci_lower": lo_i, "ci_upper": hi_i})
     return rows, ci_rows
@@ -247,13 +267,17 @@ def population_value(design: SimulationDesign, n_patients: int = 4000, seed: int
     """Monte Carlo estimate of each CI quantity's true value under ``design``.
 
     Under ``unrelated`` and ``nonspecific`` correct and shuffled context are
-    exchangeable, so both values are exactly 0.
+    exchangeable, so both values are exactly 0.  The specificity difference is
+    NaN when the model never moves with shuffled context (attenuation 1.0).
     """
     if design.scenario in ("unrelated", "nonspecific"):
         return dict.fromkeys(CI_QUANTITIES, 0.0)
     big = replace(design, n_patients=n_patients)
-    cells = _cells(simulate_study(big, np.random.default_rng(seed)))
-    return {q: float(np.mean(cells[q][0])) for q in CI_QUANTITIES}
+    study = simulate_study(big, np.random.default_rng(seed))
+    return {
+        "context_specificity_difference": _mean_difference(*_specificity_cells(study)),
+        "context_sensitivity_difference": float(_sensitivity_cells(study).mean()),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -262,13 +286,18 @@ def population_value(design: SimulationDesign, n_patients: int = 4000, seed: int
 
 
 def build_designs(patients, items, effects, base: SimulationDesign,
-                  clustering_sds=(), attenuations=()) -> list[SimulationDesign]:
-    """The main grid, a clustering sub-study and the ``attenuated`` scenario.
+                  clustering_sds=(), attenuations=(), row_sds=()) -> list[SimulationDesign]:
+    """The main grid, a clustering sub-study and the later additions.
 
     The sub-study repeats the ``unrelated`` scenario at the largest
     items-per-patient with a stronger model patient effect
     (``model_patient_sd``), which correlates a patient's cells more and so
     shows what ignoring the clustering costs.
+
+    Each addition comes after the existing designs, so they keep their seeds:
+    ``attenuated``, then ``attenuated_nonspecific`` (#42), ``aligned`` under a
+    strong model patient effect (power there, #45), and ``unrelated`` with a
+    factor shared by the categories of a row (``row_sds``, #44).
     """
     designs = []
     for n_p in patients:
@@ -290,6 +319,22 @@ def build_designs(patients, items, effects, base: SimulationDesign,
             for att in attenuations:
                 designs.append(replace(base, scenario="attenuated", effect=att,
                                        n_patients=n_p, items_per_patient=n_i))
+    for n_p in patients:
+        for n_i in items:
+            for att in attenuations:
+                designs.append(replace(base, scenario="attenuated_nonspecific", effect=att,
+                                       n_patients=n_p, items_per_patient=n_i))
+    for sd in clustering_sds:
+        for n_p in patients:
+            for n_i in items:
+                for eff in effects:
+                    designs.append(replace(base, scenario="aligned", effect=eff, n_patients=n_p,
+                                           items_per_patient=n_i, model_patient_sd=sd))
+    for row_sd in row_sds:
+        for sd in (base.model_patient_sd, *clustering_sds):
+            for n_p in patients:
+                designs.append(replace(base, scenario="unrelated", effect=0.0, n_patients=n_p,
+                                       items_per_patient=max(items), model_patient_sd=sd, row_sd=row_sd))
     return designs
 
 
@@ -300,11 +345,11 @@ def _run_job(job):
                                    seed=int(np.random.SeedSequence([seed, 1]).generate_state(1)[0]))
     keys = {"scenario": design.scenario, "effect": design.effect,
             "n_patients": design.n_patients, "items_per_patient": design.items_per_patient,
-            "model_patient_sd": design.model_patient_sd, "rep": rep}
+            "model_patient_sd": design.model_patient_sd, "row_sd": design.row_sd, "rep": rep}
     return [{**keys, **r} for r in rows], [{**keys, **r} for r in ci_rows]
 
 
-_GROUP = ["scenario", "effect", "n_patients", "items_per_patient", "model_patient_sd"]
+_GROUP = ["scenario", "effect", "n_patients", "items_per_patient", "model_patient_sd", "row_sd"]
 
 
 def summarise_rejections(replicates: pd.DataFrame, alpha: float) -> pd.DataFrame:
@@ -319,9 +364,11 @@ def summarise_rejections(replicates: pd.DataFrame, alpha: float) -> pd.DataFrame
 
 def summarise_coverage(ci: pd.DataFrame, truths: dict) -> pd.DataFrame:
     ci = ci.copy()
-    ci["truth"] = [truths[(s, e, m, q)] for s, e, m, q in
-                   zip(ci["scenario"], ci["effect"], ci["model_patient_sd"], ci["quantity"])]
-    ci["covered"] = (ci["ci_lower"] <= ci["truth"]) & (ci["truth"] <= ci["ci_upper"])
+    ci["truth"] = [truths[(s, e, m, r, q)] for s, e, m, r, q in
+                   zip(ci["scenario"], ci["effect"], ci["model_patient_sd"], ci["row_sd"], ci["quantity"])]
+    # A CI of a quantity that is undefined in this design has nothing to cover.
+    ci["covered"] = ((ci["ci_lower"] <= ci["truth"]) & (ci["truth"] <= ci["ci_upper"])).astype(float).where(
+        ci["truth"].notna())
     ci["width"] = ci["ci_upper"] - ci["ci_lower"]
     out = (ci.groupby(_GROUP + ["quantity", "method"], sort=False)
              .agg(n_reps=("covered", "size"), coverage=("covered", "mean"),
@@ -345,6 +392,7 @@ def make_figures(rej: pd.DataFrame, cov: pd.DataFrame, fig_dir: Path, alpha: flo
     written = []
     # Figures 1-3 show the main grid; the clustering sub-study has its own.
     base_sd = SimulationDesign().model_patient_sd
+    rej, cov = rej[rej["row_sd"] == 0.0], cov[cov["row_sd"] == 0.0]
     clustering_rej = rej[(rej["scenario"] == "unrelated")]
     clustering_cov = cov[(cov["scenario"] == "unrelated")]
     rej = rej[rej["model_patient_sd"] == base_sd]
@@ -377,7 +425,7 @@ def make_figures(rej: pd.DataFrame, cov: pd.DataFrame, fig_dir: Path, alpha: flo
 
     # 2. Power by scenario, confirmatory tests.
     confirm = [(t, e, n) for t, e, n, r in TESTS if r == "confirmatory"]
-    for scenario in ("aligned", "nonspecific", "partial", "attenuated"):
+    for scenario in ("aligned", "nonspecific", "partial", "attenuated", "attenuated_nonspecific"):
         sub = rej[rej["scenario"] == scenario]
         if sub.empty:
             continue
@@ -449,7 +497,7 @@ def make_figures(rej: pd.DataFrame, cov: pd.DataFrame, fig_dir: Path, alpha: flo
                             & (clustering_rej["items_per_patient"] == n_i)
                             & (clustering_rej["endpoint"] == "context_specificity")
                             & (clustering_rej["track"] == "track3")]
-        for test, color in (("sign_flip", "C0"), ("cell_level_t_test", "C3")):
+        for test, color in (("patient_swap", "C0"), ("cell_level_t_test", "C3")):
             s_ = r_[r_["test"] == test].sort_values("n_patients")
             ax_r.plot(s_["n_patients"], s_["rejection_rate"], ls, marker="o", color=color,
                       label=f"{test}, patient SD {sd}")
@@ -494,7 +542,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clustering-sds", type=_floats, default=[1.0, 2.0],
                     help="Model patient-effect SDs for the clustering sub-study (unrelated scenario).")
     ap.add_argument("--attenuations", type=_floats, default=[0.05, 0.1, 0.25, 1.0],
-                    help="Attenuation fractions for the attenuated scenario (context_sensitivity power).")
+                    help="Attenuation fractions for the attenuated scenarios.")
+    ap.add_argument("--row-sds", type=_floats, default=[1.0],
+                    help="SDs of a factor shared by a row's categories (unrelated scenario).")
     ap.add_argument("--reps-null", type=int, default=500)
     ap.add_argument("--reps", type=int, default=200)
     ap.add_argument("--n-bootstrap", type=int, default=500)
@@ -508,8 +558,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.figures_only:
         out = Path(args.out)
-        rej = pd.read_csv(out / "rejection_rates.csv", keep_default_na=False)
-        cov = pd.read_csv(out / "ci_coverage.csv", keep_default_na=False)
+        rej = pd.read_csv(out / "rejection_rates.csv", keep_default_na=False, na_values=[""])
+        cov = pd.read_csv(out / "ci_coverage.csv", keep_default_na=False, na_values=[""])
         for path in make_figures(rej, cov, out / "figures", args.alpha):
             print(f"wrote {path}")
         return 0
@@ -522,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     base = SimulationDesign()
     designs = build_designs(args.patients, args.items, args.effects, base, args.clustering_sds,
-                            args.attenuations)
+                            args.attenuations, args.row_sds)
     seeds = np.random.SeedSequence(args.seed)
     jobs = []
     for design in designs:
@@ -548,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
 
     truths = {}
     for design in designs:
-        key = (design.scenario, design.effect, design.model_patient_sd)
+        key = (design.scenario, design.effect, design.model_patient_sd, design.row_sd)
         if (*key, CI_QUANTITIES[0]) not in truths:
             for q, v in population_value(design).items():
                 truths[(*key, q)] = v
@@ -560,8 +610,8 @@ def main(argv: list[str] | None = None) -> int:
         "n_permutations": args.n_permutations, "reps_null": args.reps_null, "reps": args.reps,
         "patients": args.patients, "items_per_patient": args.items, "effects": args.effects,
         "base_design": base.to_dict(),
-        "clustering_sds": args.clustering_sds, "attenuations": args.attenuations,
-        "population_values": {f"{s}|{e}|{m}|{q}": v for (s, e, m, q), v in truths.items()},
+        "clustering_sds": args.clustering_sds, "attenuations": args.attenuations, "row_sds": args.row_sds,
+        "population_values": {f"{s}|{e}|{m}|{r}|{q}": v for (s, e, m, r, q), v in truths.items()},
     }, indent=2))
     for path in make_figures(rej, cov, out / "figures", args.alpha):
         print(f"wrote {path}")

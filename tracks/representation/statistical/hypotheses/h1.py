@@ -3,13 +3,16 @@
 Same endpoint as Track 3's directional alignment (formerly Track 3's H2);
 see shared/endpoints.py.
 
-Three prespecified inferences (see the Track 1 endpoints in docs/methodology.md):
+Two prespecified inferences (see the Track 1 endpoints in docs/methodology.md):
   1. Per-class within-patient permutation test of sign agreement against
      its chance level (BH FDR q=0.05); the sign-flip test against 0.5 and
      the exact binomial p-value are kept as references
   2. Patient-clustered permutation test on aggregate sign agreement
-  3. Cochran-Mantel-Haenszel (CMH) pooled cross-class inference, with a
-     within-patient permutation p-value for the common odds ratio
+
+The Cochran-Mantel-Haenszel (CMH) common odds ratio across classes is reported
+as a description, with reference p-values.  It has no confirmatory test: a
+within-patient permutation test of the odds ratio does not hold its level
+(#44).
 
 The confirmatory tests compare with a within-patient permutation null
 rather than with 0.5: a model whose deltas mostly go the way most reference
@@ -303,9 +306,8 @@ def h1_cmh_test(
     patient_ids: np.ndarray | None = None,
     n_permutations: int = 10_000,
     perm_rng: np.random.Generator | None = None,
-    null_rng: np.random.Generator | None = None,
 ) -> dict:
-    """Class-stratified CMH test for pooled sign-agreement evidence (H1 pooled).
+    """Class-stratified CMH common odds ratio, a description of pooled sign agreement.
 
     For each confirmatory-eligible class, builds a valid 2×2 contingency table
     stratified by physician-delta direction:
@@ -330,19 +332,20 @@ def h1_cmh_test(
     are skipped to avoid degenerate tables with a zero row margin.
 
     Combines tables via statsmodels StratifiedTable (common-odds-ratio test).
-    The CMH test counts cells as independent.  When ``patient_ids`` is given,
-    ``p_permutation`` is the confirmatory, patient-aware counterpart of
-    ``p_cmh``: a one-sided within-patient permutation test of the
-    Mantel-Haenszel common odds ratio > 1, in which each patient's model
-    delta rows (all included classes together) are shuffled among that
-    patient's items.  ``p_cluster`` (patient-cluster sign-flip test of pooled
-    sign agreement > 0.5 on the same cells) is kept for reference only.
+    Both p-values are for reference only.  ``p_cmh`` counts cells as
+    independent.  ``p_cluster`` (patient-cluster sign-flip test of pooled sign
+    agreement > 0.5 on the same cells, given ``patient_ids``) compares with 0.5
+    rather than chance.  Use ``h1_permutation_test`` for inference: a
+    within-patient permutation test of this odds ratio rejected in up to 17%
+    of null replicates, and up to 23% when studentized, when an item's
+    categories move together and the model has a strong patient effect (#44).
 
     Returns dict with keys:
-        common_odds_ratio, ci_lower, ci_upper, chi2_cmh, p_cmh,
-        p_permutation, p_cluster, n_strata
-    Falls back to a manual Mantel-Haenszel calculation if statsmodels is
-    unavailable.
+        common_odds_ratio, ci_lower, ci_upper, chi2_cmh, p_cmh, p_cluster,
+        n_strata
+    Falls back to a manual Mantel-Haenszel calculation with a
+    Robins-Breslow-Greenland CI if statsmodels is unavailable.  Neither CI
+    allows for clustering within patients.
     """
     dp = np.asarray(delta_p, dtype=np.float32)
     dm = np.asarray(delta_m, dtype=np.float32)
@@ -395,12 +398,11 @@ def h1_cmh_test(
             "ci_upper": float("nan"),
             "chi2_cmh": float("nan"),
             "p_cmh": float("nan"),
-            "p_permutation": float("nan"),
             "p_cluster": float("nan"),
             "n_strata": 0,
         }
 
-    p_cluster = p_permutation = float("nan")
+    p_cluster = float("nan")
     if pid is not None:
         p_cluster = cluster_sign_flip_test(
             np.concatenate(pooled_agree) - 0.5,
@@ -408,22 +410,6 @@ def h1_cmh_test(
             n_permutations,
             perm_rng,
         )
-        dp_inc = dp[:, included]
-        pos_inc, neg_inc = dp_inc > 0.0, dp_inc < 0.0
-
-        def _mh_odds_ratio(dm_inc: np.ndarray) -> float:
-            up, down = dm_inc > 0.0, dm_inc < 0.0
-            n = ((pos_inc | neg_inc) & (up | down)).sum(axis=0)
-            n = np.where(n == 0, 1, n)  # a stratum with no moved cells adds 0
-            num = ((pos_inc & up).sum(axis=0) * (neg_inc & down).sum(axis=0) / n).sum()
-            den = ((pos_inc & down).sum(axis=0) * (neg_inc & up).sum(axis=0) / n).sum()
-            if den == 0.0:
-                return float("inf") if num > 0.0 else float("nan")
-            return float(num / den)
-
-        p_permutation = within_cluster_permutation_test(
-            _mh_odds_ratio, dm[:, included], pid, n_permutations, null_rng,
-        )["p_value"]
 
     try:
         from statsmodels.stats.contingency_tables import StratifiedTable
@@ -437,21 +423,21 @@ def h1_cmh_test(
             "ci_upper": float(ci[1]),
             "chi2_cmh": float(summary.statistic),
             "p_cmh": float(summary.pvalue),
-            "p_permutation": p_permutation,
             "p_cluster": p_cluster,
             "n_strata": len(tables),
         }
     except Exception as exc:
         logger.warning("statsmodels StratifiedTable failed (%s); using manual MH.", exc)
-        return {**_manual_mh(tables), "p_permutation": p_permutation, "p_cluster": p_cluster}
+        return {**_manual_mh(tables), "p_cluster": p_cluster}
 
 
 def _manual_mh(tables: list[np.ndarray]) -> dict:
-    """Manual Mantel-Haenszel common odds ratio (without CI)."""
-    from scipy.stats import chi2
+    """Manual Mantel-Haenszel common odds ratio with a Robins-Breslow-Greenland CI."""
+    from scipy.stats import chi2, norm
 
     num = denom = 0.0
     chi2_num = 0.0
+    var_rr = var_rs = var_ss = 0.0  # numerators of the RBG variance of log OR
 
     for t in tables:
         a, b = t[0, 0], t[0, 1]
@@ -462,10 +448,20 @@ def _manual_mh(tables: list[np.ndarray]) -> dict:
         num += a * d / n
         denom += b * c / n
         E_a = (a + b) * (a + c) / n
-        V_a = (a + b) * (c + d) * (a + c) * (b + d) / (n ** 2 * (n - 1)) if n > 1 else 0.0
         chi2_num += (a - E_a)
+        p_i, q_i = (a + d) / n, (b + c) / n
+        r_i, s_i = a * d / n, b * c / n
+        var_rr += p_i * r_i
+        var_rs += p_i * s_i + q_i * r_i
+        var_ss += q_i * s_i
 
     or_mh = num / denom if denom != 0 else float("nan")
+    ci_lower = ci_upper = float("nan")
+    if num > 0 and denom > 0:
+        se = np.sqrt(var_rr / (2 * num ** 2) + var_rs / (2 * num * denom) + var_ss / (2 * denom ** 2))
+        half_width = norm.ppf(0.975) * se
+        ci_lower = float(np.exp(np.log(or_mh) - half_width))
+        ci_upper = float(np.exp(np.log(or_mh) + half_width))
     stat = chi2_num ** 2 / max(sum(
         (t[0, 0] + t[0, 1]) * (t[1, 0] + t[1, 1]) * (t[0, 0] + t[1, 0]) *
         (t[0, 1] + t[1, 1]) / ((sum(t.flat)) ** 2 * (sum(t.flat) - 1))
@@ -476,8 +472,8 @@ def _manual_mh(tables: list[np.ndarray]) -> dict:
     p = float(1.0 - chi2.cdf(stat, df=1))
     return {
         "common_odds_ratio": float(or_mh),
-        "ci_lower": float("nan"),
-        "ci_upper": float("nan"),
+        "ci_lower": ci_lower,
+        "ci_upper": ci_upper,
         "chi2_cmh": float(stat),
         "p_cmh": p,
         "n_strata": len(tables),
