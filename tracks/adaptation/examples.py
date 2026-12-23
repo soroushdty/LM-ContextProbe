@@ -57,7 +57,13 @@ class Examples:
 
     def condition(self, name: str) -> Examples:
         """The examples of one condition, in the same order."""
-        mask = self.conditions == name
+        return self._select(self.conditions == name)
+
+    def of_patients(self, patients: set[str]) -> Examples:
+        """The examples of ``patients`` only, in the same order."""
+        return self._select(np.isin(self.patient_ids.astype(str), sorted(patients)))
+
+    def _select(self, mask: np.ndarray) -> Examples:
         return Examples(
             patient_ids=self.patient_ids[mask],
             item_texts=self.item_texts[mask],
