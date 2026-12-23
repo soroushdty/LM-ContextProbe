@@ -291,9 +291,9 @@ def soft_ece_with_ci(
 ) -> "tuple[float, float, float]":
     """ECE point estimate with a 95% cluster-bootstrap confidence interval.
 
-    Resamples whole patient blocks (cluster bootstrap) so that the CI
-    reflects between-patient variability rather than within-patient
-    observation noise.
+    Resamples whole patient blocks (``shared.statistical.bootstrap.
+    patient_block_bootstrap``) so that the CI reflects between-patient
+    variability rather than within-patient observation noise.
 
     Returns ``(ece_point, ci_lower, ci_upper)``.  All three values are nan
     when the array is empty or ECE is undefined.  When fewer than 2 unique
@@ -323,23 +323,13 @@ def soft_ece_with_ci(
         )
         return (ece_point, float("nan"), float("nan"))
 
-    if rng is None:
-        rng = np.random.default_rng()
+    from shared.statistical.bootstrap import patient_block_bootstrap
 
-    pt_to_ix = {pt: np.where(patient_ids == pt)[0] for pt in unique_pts}
-
-    boot_eces = np.empty(n_resamples, dtype=np.float64)
-    for i in range(n_resamples):
-        sampled = rng.choice(unique_pts, size=len(unique_pts), replace=True)
-        idx = np.concatenate([pt_to_ix[pt] for pt in sampled])
-        b = _soft_ece(y_arr[idx], p_arr[idx], n_bins)
-        boot_eces[i] = b if not np.isnan(b) else ece_point
-
-    return (
-        ece_point,
-        float(np.percentile(boot_eces, 2.5)),
-        float(np.percentile(boot_eces, 97.5)),
+    lo, hi = patient_block_bootstrap(
+        lambda idx: _soft_ece(y_arr[idx], p_arr[idx], n_bins),
+        np.asarray(patient_ids), n_resamples, rng, bounds=(0.0, 1.0),
     )
+    return (ece_point, lo, hi)
 
 
 def _soft_brier_score(
@@ -367,9 +357,9 @@ def soft_brier_with_ci(
 ) -> "tuple[float, float, float]":
     """Brier Score point estimate with a 95% cluster-bootstrap confidence interval.
 
-    Resamples whole patient blocks (cluster bootstrap) so that the CI
-    reflects between-patient variability rather than within-patient
-    observation noise.
+    Resamples whole patient blocks (``shared.statistical.bootstrap.
+    patient_block_bootstrap``) so that the CI reflects between-patient
+    variability rather than within-patient observation noise.
 
     Returns ``(brier_point, ci_lower, ci_upper)``.  All three values are nan
     when the array is empty.  When fewer than 2 unique patients are present
@@ -397,20 +387,10 @@ def soft_brier_with_ci(
         )
         return (brier_point, float("nan"), float("nan"))
 
-    if rng is None:
-        rng = np.random.default_rng()
+    from shared.statistical.bootstrap import patient_block_bootstrap
 
-    pt_to_ix = {pt: np.where(patient_ids == pt)[0] for pt in unique_pts}
-
-    boot_briers = np.empty(n_resamples, dtype=np.float64)
-    for i in range(n_resamples):
-        sampled = rng.choice(unique_pts, size=len(unique_pts), replace=True)
-        idx = np.concatenate([pt_to_ix[pt] for pt in sampled])
-        b = _soft_brier_score(y_arr[idx], p_arr[idx])
-        boot_briers[i] = b if not np.isnan(b) else brier_point
-
-    return (
-        brier_point,
-        float(np.percentile(boot_briers, 2.5)),
-        float(np.percentile(boot_briers, 97.5)),
+    lo, hi = patient_block_bootstrap(
+        lambda idx: _soft_brier_score(y_arr[idx], p_arr[idx]),
+        np.asarray(patient_ids), n_resamples, rng, bounds=(0.0, 1.0),
     )
+    return (brier_point, lo, hi)
