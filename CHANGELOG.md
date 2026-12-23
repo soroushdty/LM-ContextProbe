@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Comparing endpoints between datasets** (distribution shift, #6). `scripts/compare_datasets.py` takes two runs of the same model, one per dataset, each given as a config and a folder of score files (Track 3 or Track 2). It reports each endpoint in both datasets and the difference B − A, with a 95% CI and a two-sided p-value (`shared/evaluation/dataset_comparison.py`).
+  - The statistics are Track 3's, recomputed from per-patient totals; a test checks they match `HypothesisAnalyzer` exactly.
+  - CI: independent patient-cluster bootstraps of the two datasets, as a t-interval with the bootstrap SE (as in #41) and Welch–Satterthwaite degrees of freedom. Test: permutation of dataset labels over patients, studentized by jackknife SEs so it stays valid when the datasets differ in size and variance.
+  - `scripts/simulate_dataset_comparison.py` checks it (`docs/simulation.md`): 0–6.2% false positives and 0.93–1.0 coverage for context sensitivity, directional alignment and context specificity. Class correspondence is weaker (up to 8.4%, coverage down to 0.87) and is described as descriptive.
+  - No second real dataset exists yet, so #6 stays open for the real comparison.
+
 ## 0.2.0 — 2026-12-23
 
 The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.
