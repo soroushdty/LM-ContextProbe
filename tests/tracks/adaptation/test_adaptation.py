@@ -161,7 +161,8 @@ class TestConfig:
 
 def test_scores_have_no_gaps(cfg, prepared):
     data, folds, _ = prepared
-    scores, fold_of_row = score_folds(cfg, data, folds)
+    scores, fold_of_row, records = score_folds(cfg, data, folds)
+    assert [r["fold"] for r in records] == [f.index for f in folds]
     for cond in CONDITIONS:
         assert not np.isnan(scores[cond]).any()
     assert (fold_of_row >= 0).all()
