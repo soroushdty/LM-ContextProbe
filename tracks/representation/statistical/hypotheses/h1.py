@@ -336,8 +336,8 @@ def h1_cmh_test(
     independent.  ``p_cluster`` (patient-cluster sign-flip test of pooled sign
     agreement > 0.5 on the same cells, given ``patient_ids``) compares with 0.5
     rather than chance.  Use ``h1_permutation_test`` for inference: a
-    within-patient permutation test of this odds ratio rejected in up to 17%
-    of null replicates, and up to 23% when studentized, when an item's
+    within-patient permutation test of this odds ratio rejected in up to 16%
+    of null replicates, and up to 21% when studentized, when an item's
     categories move together and the model has a strong patient effect (#44).
 
     Returns dict with keys:
