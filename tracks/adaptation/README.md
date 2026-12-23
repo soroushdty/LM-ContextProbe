@@ -6,7 +6,7 @@ Track 2: can the context shift be learned from labelled cases and carried over t
 python main.py --track adaptation -- --config configs/adaptation_config.yaml
 ```
 
-**Status:** the pipeline runs end to end with the `item_mean` baseline. Fine-tuning a language model and the learning curve are planned.
+**Status:** the pipeline runs with the `item_mean` baseline and with fine-tuning (`fine_tune`). The learning curve is planned.
 
 ## What it does
 
@@ -23,16 +23,21 @@ python main.py --track adaptation -- --config configs/adaptation_config.yaml
 | `scorer.name` | What it learns |
 |---|---|
 | `item_mean` | Each item's mean training label, separately with and without context. It ignores what the context says, so it is a non-specific model: `context_specificity` is null by construction. A baseline, and a pipeline check that needs no model. |
+| `fine_tune` | A Hugging Face model (encoder or decoder) with one sigmoid output per class, fine-tuned on the fold's examples with binary cross-entropy against the consensus labels. Every fold starts from the same base model and is seeded with `global_seed` + fold. `method: lora` trains low-rank adapters and the head (`pip install 'lm-contextprobe[adaptation]'`); `method: full` trains every weight. The input is the item, then `Patient context:` and the context; long inputs lose the end of the context, never the item. Settings are listed in `configs/adaptation_config.yaml`. |
+
+**Saved adapters are trained on patient data.** With `save_adapters: true` (the default for LoRA), each fold's adapters are written to `adapters/fold_<k>/`. A fine-tuned model can memorize parts of its training data, so treat them with the same care as the patient contexts.
 
 ## Outputs (in `output/adaptation/run_*/`)
 
 - `scores/{context_free,correct_context,shuffled_context}_scores.csv`: Track 3's score format, plus `fold`, and `context_patient_id` for the shuffled condition.
 - `folds.csv`: each patient's fold and context partner.
 - `endpoints.json`: the four endpoint results.
-- `run_manifest.json`, `adapter_manifest.json`, `artifact_index.json`, `resolved_config.yaml`, `log.txt`.
+- `adapters/fold_<k>/`: LoRA adapters and head per fold (`fine_tune` with `method: lora`).
+- `run_manifest.json` (with each fold's held-out patients, training size, losses and the model's parameter counts), `adapter_manifest.json`, `artifact_index.json`, `resolved_config.yaml`, `log.txt`.
 
 ## Modules
 
 - `examples.py`: training and evaluation examples per fold, and the leakage check.
-- `scorers.py`: the `Scorer` protocol and the scorers.
+- `scorers.py`: the `Scorer` protocol, the `item_mean` baseline, and the registry.
+- `fine_tune.py`: the `fine_tune` scorer.
 - `runner.py`: the CLI.

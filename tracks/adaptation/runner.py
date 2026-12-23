@@ -47,7 +47,8 @@ from shared.cv import (
 )
 from shared.evaluation.hypothesis_analyzer import HypothesisAnalyzer
 from tracks.adaptation.examples import CONDITIONS, Fold, build_folds
-from tracks.adaptation.scorers import SCORERS, make_scorer
+from tracks.adaptation.fine_tune import validate_fine_tune_config
+from tracks.adaptation.scorers import SCORERS, make_scorer, scorer_label
 from tracks.reasoning.config_loader import (
     REQUIRED_DATA_KEYS,
     ConfigError,
@@ -121,6 +122,11 @@ def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError(
             f"Unknown scorer {scorer['name']!r}. Available: {', '.join(sorted(SCORERS))}."
         )
+    if scorer["name"] == "fine_tune":
+        try:
+            cfg["scorer"] = validate_fine_tune_config(scorer)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
 
     data = cfg.get("data")
     if not isinstance(data, dict):
@@ -175,32 +181,56 @@ def make_folds(
 
 
 def score_folds(
-    cfg: dict[str, Any], data: AdaptationDataset, folds: list[Fold]
-) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    cfg: dict[str, Any],
+    data: AdaptationDataset,
+    folds: list[Fold],
+    run_folder: Path | None = None,
+) -> tuple[dict[str, np.ndarray], np.ndarray, list[dict[str, Any]]]:
     """Fit one scorer per fold and score its held-out rows.
 
+    Fold *k*'s scorer is seeded with ``global_seed + k``. A scorer that can
+    save its weights (LoRA adapters) saves them under
+    ``run_folder/adapters/fold_<k>``.
+
     Returns:
-        ``{condition: (N, C) scores}`` aligned with the paired dataset, and
-        each row's fold index.
+        ``{condition: (N, C) scores}`` aligned with the paired dataset, each
+        row's fold index, and one record per fold for the run manifest.
     """
     n, c = data.paired.survey_consensus.shape
     scores = {cond: np.full((n, c), np.nan) for cond in CONDITIONS}
     fold_of_row = np.full(n, -1, dtype=int)
+    records: list[dict[str, Any]] = []
     for fold in folds:
-        scorer = make_scorer(cfg["scorer"])
+        logging.info(
+            f"Fold {fold.index}: held out {fold.held_out.tolist()}, "
+            f"{len(fold.train)} training examples, "
+            f"{len(fold.evaluation.condition('context_free'))} rows to score"
+        )
+        scorer = make_scorer(cfg["scorer"], seed=int(cfg["global_seed"]) + fold.index)
         scorer.fit(fold.train)
         for cond in CONDITIONS:
             examples = fold.evaluation.condition(cond)
             scores[cond][examples.rows] = scorer.predict(examples)
         fold_of_row[fold.evaluation.rows] = fold.index
-        logging.info(
-            f"Fold {fold.index}: held out {fold.held_out.tolist()}, "
-            f"{len(fold.train)} training examples, "
-            f"{len(fold.evaluation.condition('context_free'))} rows scored"
-        )
+        record: dict[str, Any] = {
+            "fold": fold.index,
+            "held_out": fold.held_out.tolist(),
+            "n_training_examples": len(fold.train),
+        }
+        if hasattr(scorer, "describe"):
+            record["scorer"] = scorer.describe()
+        if getattr(scorer, "train_losses", None):
+            record["train_losses"] = list(scorer.train_losses)
+        if run_folder is not None and hasattr(scorer, "save"):
+            saved = scorer.save(run_folder / "adapters" / f"fold_{fold.index}")
+            if saved is not None:
+                record["adapter_path"] = str(saved.relative_to(run_folder))
+        if hasattr(scorer, "close"):
+            scorer.close()
+        records.append(record)
     if np.any(fold_of_row < 0):
         raise RuntimeError("Some paired rows were not held out by any fold.")
-    return scores, fold_of_row
+    return scores, fold_of_row, records
 
 
 def compute_endpoints(
@@ -331,8 +361,12 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     run_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + "Z"
-    scorer_name = cfg["scorer"]["name"]
-    scores, fold_of_row = score_folds(cfg, data, folds)
+    scorer_name = scorer_label(cfg["scorer"])
+    try:
+        scores, fold_of_row, fold_records = score_folds(cfg, data, folds, run_folder)
+    except Exception as exc:
+        logging.error(f"Scoring failed: {exc}")
+        return 1
     endpoints = compute_endpoints(cfg, data, scores)
     for name, result in endpoints.items():
         p = result.get("p_value")
@@ -342,7 +376,10 @@ def main(argv: list[str] | None = None) -> int:
         run_folder, data, scores, fold_of_row, partner_of, endpoints,
         scorer_name, run_timestamp,
     )
-    _emit_manifests(run_folder, cfg, adapter, index)
+    for record in fold_records:
+        if "adapter_path" in record:
+            index[f"track2.adapters.fold_{record['fold']}"] = record["adapter_path"]
+    _emit_manifests(run_folder, cfg, adapter, index, fold_records)
     logging.info("Track 2 run complete.")
     return 0
 
@@ -352,6 +389,7 @@ def _emit_manifests(
     cfg: dict[str, Any],
     adapter: PairedContextReasoningAdapter,
     index: dict[str, str],
+    fold_records: list[dict[str, Any]],
 ) -> None:
     from shared.prerequisites.manifests import (
         write_adapter_manifest,
@@ -370,6 +408,8 @@ def _emit_manifests(
             "scorer": cfg["scorer"],
             "cv_outer": resolve_cv(cfg, "outer").to_dict(),
             "shuffled_context_seed": cfg["shuffled_context_seed"],
+            "global_seed": cfg["global_seed"],
+            "folds": fold_records,
         },
     )
     data_section = cfg["data"]

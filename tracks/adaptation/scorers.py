@@ -11,8 +11,8 @@ Available scorers (``scorer.name`` in the config):
   ignores what the context says. It therefore shifts with context in the
   same way for every patient: a non-specific model, whose
   ``context_specificity`` should be null. Also used to test the pipeline.
-
-Fine-tuning a language model is planned (#13).
+- ``fine_tune``: fine-tunes a language model with a classification head
+  (LoRA or full); see :mod:`tracks.adaptation.fine_tune`.
 
 Canonical path: tracks/adaptation/scorers.py
 """
@@ -24,6 +24,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from tracks.adaptation.examples import Examples
+from tracks.adaptation.fine_tune import FineTuneScorer
 
 
 class Scorer(Protocol):
@@ -80,14 +81,21 @@ class ItemMeanScorer:
         return out
 
 
-SCORERS: dict[str, type] = {"item_mean": ItemMeanScorer}
+SCORERS: dict[str, type] = {"item_mean": ItemMeanScorer, "fine_tune": FineTuneScorer}
 
 
-def make_scorer(scorer_cfg: dict[str, Any]) -> Scorer:
-    """Build the scorer named in ``scorer_cfg["name"]``."""
+def make_scorer(scorer_cfg: dict[str, Any], seed: int = 0) -> Scorer:
+    """Build the scorer named in ``scorer_cfg["name"]``; ``seed`` seeds its training."""
     name = scorer_cfg.get("name")
     if name not in SCORERS:
         raise ValueError(
             f"Unknown scorer {name!r}. Available: {', '.join(sorted(SCORERS))}."
         )
+    if name == "fine_tune":
+        return FineTuneScorer(scorer_cfg, seed=seed)
     return SCORERS[name]()
+
+
+def scorer_label(scorer_cfg: dict[str, Any]) -> str:
+    """What the score files' ``model_id`` column names: the base model, or the scorer."""
+    return str(scorer_cfg.get("model") or scorer_cfg["name"])
