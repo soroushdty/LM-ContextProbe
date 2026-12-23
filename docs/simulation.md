@@ -12,6 +12,7 @@ python scripts/simulate_endpoints.py --quick --out /tmp/sim            # smoke t
 python scripts/simulate_endpoints.py --figures-only --out output/simulation
 python scripts/compare_candidate_tests.py --out output/candidate_tests # alternatives not adopted, ~27 min on 16 cores
 python scripts/compare_ci_methods.py --out output/ci_methods           # CI methods compared for #41, ~2 min on 16 cores
+python scripts/simulate_dataset_comparison.py --out output/dataset_comparison  # comparing two datasets (#6), ~2 min on 16 cores
 ```
 
 The run on this page used seed 2026 and took 117 minutes on 16 cores. New designs are added at the end of the grid, so every design of an earlier version of this page has the same replicates, and every test that did not change gives exactly the same rejection rates. Compared with the run for #40, only these changed:
@@ -288,6 +289,33 @@ It needs both rounding and a base logit shared by the model and the reference. W
 | Rows permuted within (patient, context-free score band) | 4.2–9.4% | 5.8–17.6% | 0.87 |
 
 Permuting within score bands rejects too often. Leaving out floor and ceiling cells reduces the conservativeness but does not remove it, and it reaches 6.4–6.8% in three designs at SD 0.3. The row permutation is kept, and its conservativeness under a strong model patient effect is a known limitation: such a test errs toward missing alignment, not toward finding it.
+
+### Comparing datasets
+
+`scripts/simulate_dataset_comparison.py` ([#6](https://github.com/soroushdty/LM-ContextProbe/issues/6)) checks the comparison of one model's endpoints between two datasets (`shared/evaluation/dataset_comparison.py`; see [`methodology.md`](methodology.md#inference)). It simulates both datasets, runs 500 replicates per pair of designs with 1,000 bootstrap resamples and 1,000 permutations, and takes each design's true value from a study of 4,000 patients. Results are in [`simulation/dataset_comparison/results.csv`](simulation/dataset_comparison/results.csv).
+
+The null pairs simulate both datasets from the same design: 10 vs 10 patients and 10 vs 30, in the `unrelated` and `aligned` (*d* = 0.5) scenarios, and 8 patients × 10 items vs 40 × 30, where the datasets differ in size and per-patient variance. Over these pairs:
+
+| Endpoint | False-positive rate (α = 0.05) | CI coverage |
+|---|---|---|
+| Context sensitivity | 0.000–0.028 | 0.970–1.000 |
+| Directional alignment | 0.038–0.054 | 0.948–0.964 |
+| Context specificity | 0.028–0.062 | 0.940–0.972 |
+| Class correspondence | 0.016–0.084 | 0.874–0.992 |
+
+The context-sensitivity comparison is conservative, as the endpoint's own CI is (above): the shuffled-context partner makes patients dependent. Class correspondence is a Pearson r over ten class means. Its sampling distribution is skewed and depends on the number of patients, so its test exceeds its level when the datasets differ in size (8.4%), and its CI undercovers near r = 0. Treat its comparison as descriptive.
+
+Pairs with a planted difference (20 vs 20 patients):
+
+| Pair (A vs B) | Endpoint | True difference | Power | Coverage |
+|---|---|---|---|---|
+| `unrelated` vs `aligned` *d* = 0.5 | Directional alignment | 0.216 | 1.000 | 0.958 |
+| | Context specificity | 0.106 | 0.940 | 0.956 |
+| `aligned` vs `nonspecific`, *d* = 0.5 | Directional alignment | −0.083 | 0.958 | 0.932 |
+| | Context specificity | −0.106 | 0.984 | 0.932 |
+| `aligned` *d* = 0.25 vs 1.0 | Directional alignment | 0.101 | 0.994 | 0.960 |
+| | Context specificity | 0.048 | 0.454 | 0.956 |
+| `attenuated` *a* = 0.05 vs 0.5 | Context sensitivity | 0.020 | 1.000 | 0.968 |
 
 ## Limitations
 

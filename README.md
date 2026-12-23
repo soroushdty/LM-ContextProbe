@@ -245,7 +245,7 @@ Planned work is tracked in [GitHub issues](https://github.com/soroushdty/LM-Cont
 - **TRIPOD-LLM report**: an auto-filled TRIPOD-LLM checklist per run, with links to the supporting artifacts and explicit TODOs for author-only items.
 - **Multi-agent reference emulation**: blind LLM rater pairs with consensus and adjudication, mirroring the paired-physician reference design (aligned with the EviTrace multi-agent roadmap).
 - **Same-model comparison across tracks** ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): one model family run frozen, fine-tuned, and prompted, so differences between tracks reflect the mechanism rather than the model.
-- **Distribution-shift evaluation**: requires a second dataset in the paired-context format.
+- **Distribution-shift results** ([#6](https://github.com/soroushdty/LM-ContextProbe/issues/6)): `scripts/compare_datasets.py` compares a model's endpoints between two datasets and is validated in simulation; it awaits a second dataset in the paired-context format.
 - **Other inputs and backends**: FHIR/OMOP ingestion, confidence-weighted or adjudicated reference aggregation, and hosted-API LLM backends.
 
 ## Documentation
