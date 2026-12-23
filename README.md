@@ -42,7 +42,7 @@ Dependencies point one way: `tracks/` and `adapters/` import from `shared/`; `sh
 | Track | Physician analogue | Question | Status |
 |-------|--------------------|----------|--------|
 | 1 – Representation | General clinical knowledge, before any task-specific training | Is the context shift already latent in pretrained knowledge? | Available |
-| 2 – Adaptation | Learning from supervised case experience (clinical training, feedback on real cases) | Can the shift be learned from labelled cases and carried over to new patients? | Available; learning curve planned ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)) |
+| 2 – Adaptation | Learning from supervised case experience (clinical training, feedback on real cases) | Can the shift be learned from labelled cases and carried over to new patients? | Available ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)) |
 | 3 – Reasoning | Deliberating over the chart at decision time, without changing what the model knows | Does the shift come from reasoning at decision time? | Available |
 
 - **[Track 1 — Representation](tracks/representation/README.md)** (`tracks/representation/`): embedding pipeline (default model Bio_ClinicalBERT; decoder LLMs also work, see [`shared/embeddings/`](shared/embeddings/README.md)), multilabel classifier, context-aware fusion head, patient-grouped cross-validation (leave-one-patient-out or grouped k-fold), and statistical analysis of the `directional_alignment`, `brier_improvement` and `context_specificity` endpoints. For the shuffled-context control, patients are paired and each item is also scored with the partner's context vector, by a Stage 2 head trained without either patient.
@@ -141,7 +141,7 @@ The first run downloads the `emilyalsentzer/Bio_ClinicalBERT` embedding model (~
 python main.py --track adaptation -- --config configs/adaptation_config.yaml
 ```
 
-The default config runs the `item_mean` baseline, which needs no model and finishes in seconds. To fine-tune a model, set `scorer.name: fine_tune` and `scorer.model` (see the commented example in the config). LoRA needs `python -m pip install peft==0.22.0`, or `pip install 'lm-contextprobe[adaptation]'` for a package install. Each fold fine-tunes its own copy of the model, so a real run needs a GPU. See [`tracks/adaptation/README.md`](tracks/adaptation/README.md).
+The default config runs the `item_mean` baseline, which needs no model and finishes in seconds. To fine-tune a model, set `scorer.name: fine_tune` and `scorer.model` (see the commented example in the config). LoRA needs `python -m pip install peft==0.22.0`, or `pip install 'lm-contextprobe[adaptation]'` for a package install. Each fold fine-tunes its own copy of the model, so a real run needs a GPU. An optional `learning_curve` block retrains each fold on subsets of its training patients and plots the endpoints against their number. See [`tracks/adaptation/README.md`](tracks/adaptation/README.md).
 
 ### Track 3 with a real LLM
 
@@ -244,7 +244,6 @@ Planned work is tracked in [GitHub issues](https://github.com/soroushdty/LM-Cont
 - **Context perturbation suite**: field-level ablation, irrelevant-context insertion, field reordering, and item paraphrasing for the reasoning track, to test whether context shifts come from clinically relevant content.
 - **TRIPOD-LLM report**: an auto-filled TRIPOD-LLM checklist per run, with links to the supporting artifacts and explicit TODOs for author-only items.
 - **Multi-agent reference emulation**: blind LLM rater pairs with consensus and adjudication, mirroring the paired-physician reference design (aligned with the EviTrace multi-agent roadmap).
-- **Track 2 learning curve** ([#13](https://github.com/soroushdty/LM-ContextProbe/issues/13)): alignment with physicians as a function of how many patients the model learned from, the analogue of gaining expertise.
 - **Same-model comparison across tracks** ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): one model family run frozen, fine-tuned, and prompted, so differences between tracks reflect the mechanism rather than the model.
 - **Distribution-shift evaluation**: requires a second dataset in the paired-context format.
 - **Other inputs and backends**: FHIR/OMOP ingestion, confidence-weighted or adjudicated reference aggregation, and hosted-API LLM backends.

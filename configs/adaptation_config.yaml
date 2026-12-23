@@ -28,6 +28,14 @@
 scorer:
   name: item_mean
 
+# Optional learning curve: retrain every fold on n of its training patients
+# (nested random subsets) and report the endpoints against n. Each size costs
+# one fit per fold. Descriptive; the main run's endpoints are confirmatory.
+# learning_curve:
+#   n_patients: [2, 4, 8]
+#   repeats: 1
+#   seed: null             # null: global_seed
+
 # Patients are dealt into random pairs (one group of three if the count is
 # odd), and each patient's shuffled context is its partner's. Folds hold out
 # whole pairs, so a held-out patient's shuffled context is never one the model

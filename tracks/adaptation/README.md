@@ -6,7 +6,7 @@ Track 2: can the context shift be learned from labelled cases and carried over t
 python main.py --track adaptation -- --config configs/adaptation_config.yaml
 ```
 
-**Status:** the pipeline runs with the `item_mean` baseline and with fine-tuning (`fine_tune`). The learning curve is planned.
+**Status:** available: the `item_mean` baseline, fine-tuning (`fine_tune`) and the learning curve.
 
 ## What it does
 
@@ -17,6 +17,22 @@ python main.py --track adaptation -- --config configs/adaptation_config.yaml
    - correct-context examples: the paired rows' correct-context labels, with the patient's own context.
 4. Scores the held-out patients' paired rows under Track 3's three conditions: item alone, own context, and the partner's context. Since the partner is held out too, the model has seen neither context. `check_no_leakage` enforces both rules for every fold.
 5. Computes the endpoints with Track 3's analysis (`shared/evaluation/`).
+6. Optionally, the learning curve (below).
+
+## Learning curve
+
+How does alignment with the physicians grow with the number of patients the model learned from? With
+
+```yaml
+learning_curve:
+  n_patients: [2, 4, 8]   # training patients per fold
+  repeats: 1              # new random patient orders
+  seed: null              # null: global_seed
+```
+
+every fold's scorer is retrained on *m* of that fold's training patients, for each *m*, and scores the same held-out patients as the main run. The endpoints are computed on those scores as in the main run. Each fold takes its patients in a random order, seeded per repeat and fold, so a larger *m* adds patients to a smaller one. Sizes above the smallest fold's number of training patients are dropped with a warning. The main run, with all training patients, is the last point, labelled "all".
+
+Each point costs one fine-tune per fold, so the curve multiplies the run time by about the number of sizes × repeats. Its p-values are not corrected for the number of points; read it as a description. The main run's endpoints are the confirmatory results.
 
 ## Scorers
 
@@ -32,6 +48,7 @@ python main.py --track adaptation -- --config configs/adaptation_config.yaml
 - `scores/{context_free,correct_context,shuffled_context}_scores.csv`: Track 3's score format, plus `fold`, and `context_patient_id` for the shuffled condition.
 - `folds.csv`: each patient's fold and context partner.
 - `endpoints.json`: the four endpoint results.
+- `learning_curve.csv` and `learning_curve.png`: one row per repeat and size (estimates, 95% CIs, p-values of the four endpoints) and the main run (`full`), with the figure.
 - `adapters/fold_<k>/`: LoRA adapters and head per fold (`fine_tune` with `method: lora`).
 - `run_manifest.json` (with each fold's held-out patients, training size, losses and the model's parameter counts), `adapter_manifest.json`, `artifact_index.json`, `resolved_config.yaml`, `log.txt`.
 
@@ -40,4 +57,6 @@ python main.py --track adaptation -- --config configs/adaptation_config.yaml
 - `examples.py`: training and evaluation examples per fold, and the leakage check.
 - `scorers.py`: the `Scorer` protocol, the `item_mean` baseline, and the registry.
 - `fine_tune.py`: the `fine_tune` scorer.
+- `pipeline.py`: fit and score the folds, and compute the endpoints.
+- `learning_curve.py`: the learning curve and its figure.
 - `runner.py`: the CLI.
