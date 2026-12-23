@@ -55,6 +55,15 @@ redrawn for another patient's context.  Scenarios differ only in
     (``effect`` in [0, 1]).  The correct context moves the scores further,
     so ``context_sensitivity`` should reject; the directions are unrelated
     to the reference, so every other endpoint is null (#40).
+``attenuated_nonspecific``
+    As ``nonspecific`` with effect ``shared_direction``, and given another
+    patient's context the whole shift is multiplied by ``1 - effect``.  The
+    model moves the reference's way under any context, only further with the
+    correct one, so ``context_specificity`` must stay null (#42).
+
+``row_sd`` adds a factor shared by all categories of a row, to the item's
+reference shift ``h`` and to the model's noise: an item that moves in one
+category tends to move in the others, as real items do.
 """
 from __future__ import annotations
 
@@ -62,7 +71,8 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-SCENARIOS = ("unrelated", "aligned", "nonspecific", "partial", "attenuated")
+SCENARIOS = ("unrelated", "aligned", "nonspecific", "partial", "attenuated", "attenuated_nonspecific")
+_ATTENUATED = ("attenuated", "attenuated_nonspecific")
 
 
 @dataclass(frozen=True)
@@ -84,6 +94,7 @@ class SimulationDesign:
     item_sd: float = 0.7
     interaction_sd: float = 0.7
     observer_sd: float = 0.5
+    row_sd: float = 0.0
     # The categories' common shift directions ``mu`` are a fixed property of
     # the taxonomy, drawn once from this seed, so that every replicate of a
     # design has the same estimands.
@@ -93,14 +104,15 @@ class SimulationDesign:
     model_patient_sd: float = 0.3
     model_noise_sd: float = 0.5
     score_round: float | None = 0.05
+    shared_direction: float = 0.5  # attenuated_nonspecific only
 
     def __post_init__(self) -> None:
         if self.scenario not in SCENARIOS:
             raise ValueError(f"Unknown scenario {self.scenario!r}; expected one of {SCENARIOS}.")
         if self.n_patients < 2:
             raise ValueError("A shuffled context needs at least two patients.")
-        if self.scenario == "attenuated" and not 0.0 <= self.effect <= 1.0:
-            raise ValueError("The attenuated scenario needs an effect in [0, 1].")
+        if self.scenario in _ATTENUATED and not 0.0 <= self.effect <= 1.0:
+            raise ValueError("The attenuated scenarios need an effect in [0, 1].")
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -147,7 +159,9 @@ def simulate_study(design: SimulationDesign, rng: np.random.Generator) -> Simula
     # Reference shift components.
     mu = np.random.default_rng(d.category_seed).normal(d.shift_mean, d.shift_category_sd, size=C)
     b = rng.normal(0.0, d.patient_sd, size=(P, C))
-    h = rng.normal(0.0, d.item_sd, size=(n, C))
+    # Drawn only when used, so that every other design keeps its random stream.
+    row_h = rng.normal(0.0, d.row_sd, size=(n, 1)) if d.row_sd > 0 else 0.0
+    h = rng.normal(0.0, d.item_sd, size=(n, C)) + row_h
     g = rng.normal(0.0, d.interaction_sd, size=(n, C))
     a = rng.normal(d.base_logit_mean, d.base_logit_sd, size=(n, C))
     s = mu + b[pids] + h + g
@@ -174,7 +188,11 @@ def simulate_study(design: SimulationDesign, rng: np.random.Generator) -> Simula
 
     def _model_shift(context_ids: np.ndarray, implied: np.ndarray, shuffled: bool = False) -> np.ndarray:
         base = m[context_ids] + rng.normal(0.0, d.model_noise_sd, size=(n, C))
-        if d.scenario == "attenuated" and shuffled:
+        if d.row_sd > 0:
+            base = base + rng.normal(0.0, d.row_sd, size=(n, 1))
+        if d.scenario == "attenuated_nonspecific":
+            base = base + d.shared_direction * (mu + h)
+        if d.scenario in _ATTENUATED and shuffled:
             return (1.0 - d.effect) * base
         if d.scenario in ("aligned", "partial"):
             return base + d.effect * sign * implied

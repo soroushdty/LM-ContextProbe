@@ -600,7 +600,7 @@ def _run_model(
             subset_h4 = _SubsetDataset(pids_h4, list(canonical_keys))
             analyzer_h4 = HypothesisAnalyzer(subset_h4, cfg)
             h4_result = analyzer_h4.compute_h4(cf_h4, cc_h4, sc_scores, dp_h4)
-            logging.info(f"Context specificity (mean diff): {h4_result['mean_diff']:.4f}")
+            logging.info(f"Context specificity (sign-agreement difference): {h4_result['sign_agreement_difference']:.4f}")
         else:
             h4_result = {
                 "status": "skipped",

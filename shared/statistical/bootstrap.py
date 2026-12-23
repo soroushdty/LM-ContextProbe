@@ -34,7 +34,9 @@ def patient_block_bootstrap(
 
     Returns:
         (ci_lower, ci_upper) at the requested coverage level.
-        Returns (nan, nan) if fewer than 2 unique patients are present.
+        Returns (nan, nan) if fewer than 2 unique patients are present.  A
+        resample whose metric is undefined (no cells to count) is left out;
+        (nan, nan) if every resample is.
     """
     patient_ids = np.asarray(patient_ids)
     unique_pts = np.unique(patient_ids)
@@ -59,8 +61,11 @@ def patient_block_bootstrap(
         idx = np.concatenate([pt_to_ix[pt] for pt in sampled])
         boot_vals[i] = metric_fn(idx)
 
-    lo = float(np.percentile(boot_vals, 100.0 * alpha / 2))
-    hi = float(np.percentile(boot_vals, 100.0 * (1.0 - alpha / 2)))
+    defined = boot_vals[~np.isnan(boot_vals)]
+    if defined.size == 0:
+        return (float("nan"), float("nan"))
+    lo = float(np.percentile(defined, 100.0 * alpha / 2))
+    hi = float(np.percentile(defined, 100.0 * (1.0 - alpha / 2)))
     return lo, hi
 
 

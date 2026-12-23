@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -109,6 +110,22 @@ class TestPlantedEffects:
         assert _specificity(st) > 0.02
         assert _agreement(dp, dm) > _agreement(dp, ds) + 0.05
 
+    def test_attenuated_nonspecific_moves_further_but_aligns_no_better(self):
+        """The hard case for context_specificity (#42): same direction, further."""
+        st = simulate_study(SimulationDesign(scenario="attenuated_nonspecific", effect=0.5, n_patients=300,
+                                             items_per_patient=20), np.random.default_rng(0))
+        dp, dm, ds = _deltas(st)
+        assert _specificity(st) > 0.01  # about 0.017 across seeds; |unrelated| < 0.003
+        assert _agreement(dp, dm) == pytest.approx(_agreement(dp, ds), abs=0.02)
+
+    def test_row_factor_links_the_categories_of_a_row(self):
+        design = SimulationDesign(n_patients=100, items_per_patient=20)
+        def row_corr(st):
+            dm = st.correct_context_scores - st.context_free_scores
+            return np.corrcoef(dm[:, 0], dm[:, 1])[0, 1]
+        assert row_corr(simulate_study(replace(design, row_sd=1.5), np.random.default_rng(0))) > 0.1
+        assert abs(row_corr(simulate_study(design, np.random.default_rng(0)))) < 0.1
+
     def test_nonspecific_agrees_but_is_not_specific(self):
         st = _big("nonspecific")
         dp, dm, ds = _deltas(st)
@@ -136,7 +153,8 @@ class TestPlantedEffects:
         np.testing.assert_array_equal(a.shuffled_context_scores, b.shuffled_context_scores)
 
     def test_scenario_names(self):
-        assert SCENARIOS == ("unrelated", "aligned", "nonspecific", "partial", "attenuated")
+        assert SCENARIOS == ("unrelated", "aligned", "nonspecific", "partial", "attenuated",
+                             "attenuated_nonspecific")
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +175,22 @@ class TestRunner:
             (q, m) for q in se.CI_QUANTITIES for m in ("patient_cluster", "item_level")
         }
 
+    def test_new_designs_come_last_and_keep_earlier_seeds(self):
+        se = _script()
+        base = SimulationDesign()
+        before = se.build_designs([6], [10], [0.5], base, [2.0], [0.25])
+        after = se.build_designs([6], [10], [0.5], base, [2.0], [0.25], [1.0])
+        assert after[:len(before)] == before
+        assert {d.row_sd for d in after[len(before):]} == {1.0}
+        assert any(d.scenario == "attenuated_nonspecific" for d in before)
+        assert any(d.scenario == "aligned" and d.model_patient_sd == 2.0 for d in before)
+
+    def test_population_value_undefined_without_shuffled_movement(self):
+        se = _script()
+        truth = se.population_value(SimulationDesign(scenario="attenuated", effect=1.0), n_patients=50)
+        assert np.isnan(truth["context_specificity_difference"])
+        assert truth["context_sensitivity_difference"] > 0
+
     def test_population_value_is_zero_when_exchangeable(self):
         se = _script()
         for scenario in ("unrelated", "nonspecific"):
@@ -175,7 +209,8 @@ class TestRunner:
         ])
         assert code == 0
         rej = pd.read_csv(out / "rejection_rates.csv", keep_default_na=False)
-        assert set(rej["scenario"]) == {"unrelated", "aligned", "nonspecific", "partial", "attenuated"}
+        assert set(rej["scenario"]) == {"unrelated", "aligned", "nonspecific", "partial", "attenuated",
+                                       "attenuated_nonspecific"}
         assert set(rej["model_patient_sd"]) == {0.3, 2.0}
         assert set(rej.loc[rej["scenario"] == "attenuated", "effect"]) == {0.5}
         cov = pd.read_csv(out / "ci_coverage.csv", keep_default_na=False)
@@ -184,7 +219,8 @@ class TestRunner:
         assert design["seed"] == 2026
         assert {p.name for p in (out / "figures").iterdir()} == {
             "false_positive_rate.png", "power_aligned.png", "power_nonspecific.png",
-            "power_partial.png", "power_attenuated.png", "ci_coverage.png", "clustering.png",
+            "power_partial.png", "power_attenuated.png", "power_attenuated_nonspecific.png",
+            "ci_coverage.png", "clustering.png",
         }
 
     def test_same_seed_same_replicates(self, tmp_path):

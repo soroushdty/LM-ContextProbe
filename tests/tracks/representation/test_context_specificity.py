@@ -230,8 +230,28 @@ class TestContextSpecificityStatistics:
         dm = np.full_like(dp, 0.1)
         res = context_specificity_pooled(dp, dm, dm.copy(), pids, CLASSES, CLASSES, 200, 1000,
                                          np.random.default_rng(0))
+        assert res["sign_agreement_difference"] == 0.0
         assert res["mean_alignment_difference"] == 0.0
         assert res["p_value"] == 1.0
+
+    def test_moving_further_with_correct_context_is_not_specific(self):
+        """The same directions, further with the correct context (#42)."""
+        dp, pids, rng = _deltas()
+        dirs = rng.choice([-1.0, 1.0], size=dp.shape)
+        res = context_specificity_pooled(dp, 0.3 * dirs, 0.1 * dirs, pids, CLASSES, CLASSES, 200, 1000,
+                                         np.random.default_rng(0))
+        assert res["sign_agreement_difference"] == 0.0
+        assert res["p_value"] == 1.0
+        assert res["mean_alignment_difference"] == pytest.approx(
+            np.mean(np.sign(dp) * (0.3 * dirs - 0.1 * dirs)))
+
+    def test_no_shuffled_movement_is_untestable(self):
+        dp, pids, _ = _deltas()
+        res = context_specificity_pooled(dp, 0.2 * np.sign(dp), np.zeros_like(dp), pids, CLASSES, CLASSES,
+                                         100, 1000, np.random.default_rng(0))
+        assert res["n_moved_shuffled"] == 0
+        assert np.isnan(res["sign_agreement_difference"]) and np.isnan(res["p_value"])
+        assert np.isnan(res["ci_lower"]) and np.isnan(res["ci_upper"])
 
     def test_item_specific_shift_beats_shuffled(self):
         dp, pids, rng = _deltas()
@@ -239,11 +259,13 @@ class TestContextSpecificityStatistics:
         ds = 0.2 * rng.choice([-1.0, 1.0], size=dp.shape)  # unrelated
         res = context_specificity_pooled(dp, dm, ds, pids, CLASSES, CLASSES, 200, 10_000,
                                          np.random.default_rng(0))
+        assert res["sign_agreement_correct"] == 1.0
+        assert res["sign_agreement_difference"] == pytest.approx(1.0 - res["sign_agreement_shuffled"])
         assert res["mean_alignment_difference"] > 0
         assert res["ci_lower"] > 0
         assert res["p_value"] < 0.05
         assert res["n_patients"] == 8
-        assert res["n_cells"] == dp.size
+        assert res["n_cells"] == res["n_moved_correct"] == res["n_moved_shuffled"] == dp.size
 
     def test_same_statistic_as_track3(self):
         """Track 1 and Track 3 report the same number for the same deltas."""
@@ -260,6 +282,7 @@ class TestContextSpecificityStatistics:
         t3 = analyzer.compute_h4(cf, ca, sh, dp)
         t1 = context_specificity_pooled(dp, ca - cf, sh - cf, pids, CLASSES, CLASSES, 200, 1000,
                                         np.random.default_rng(0))
+        assert t1["sign_agreement_difference"] == pytest.approx(t3["sign_agreement_difference"])
         assert t1["mean_alignment_difference"] == pytest.approx(t3["mean_diff"])
         assert t1["p_value"] == pytest.approx(t3["p_value"])
 
@@ -287,7 +310,7 @@ class TestContextSpecificityStatistics:
     def test_per_class_bh_over_eligible_classes(self):
         dp, pids, _ = _deltas()
         dm = 0.2 * np.sign(dp)
-        ds = np.zeros_like(dp)
+        ds = 0.2 * np.random.default_rng(1).choice([-1.0, 1.0], size=dp.shape)
         df = context_specificity_per_class(dp, dm, ds, pids, CLASSES, ["a"], 100, 1000,
                                            np.random.default_rng(0))
         assert list(df["Class"]) == CLASSES
@@ -295,7 +318,7 @@ class TestContextSpecificityStatistics:
         assert bool(a["confirmatory"]) and not bool(b["confirmatory"])
         assert a["bh_adj_p"] == pytest.approx(a["p_value"])  # one test: BH is a no-op
         assert np.isnan(b["bh_adj_p"])
-        assert b["mean_alignment_difference"] == pytest.approx(0.2)
+        assert b["sign_agreement_correct"] == 1.0
 
     def test_no_reference_shift_gives_nan(self):
         res = context_specificity_test(
@@ -303,6 +326,7 @@ class TestContextSpecificityStatistics:
         )
         assert res["n_cells"] == 0
         assert np.isnan(res["mean_diff"]) and np.isnan(res["p_value"])
+        assert np.isnan(res["sign_agreement_difference"])
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +368,7 @@ class TestRunAnalysisWritesContextSpecificity:
         pooled = json.loads((out / "context_specificity_pooled.json").read_text())
         assert pooled["classes"] == CLASSES
         assert pooled["mean_alignment_difference"] > 0
+        assert "sign_agreement_difference" in pooled
         df = pd.read_csv(out / "context_specificity_per_class.csv")
         assert list(df["Class"]) == CLASSES
 

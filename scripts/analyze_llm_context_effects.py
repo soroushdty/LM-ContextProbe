@@ -410,7 +410,8 @@ def main(argv: list[str] | None = None) -> None:
             n_permutations=args.n_permutations,
         )
         h3_eff, h3_corr = compute_h3(model_cells, model, categories, args.n_permutations, args.seed)
-        h4 = compute_h4(model_cells, model, categories, args.n_bootstrap, args.n_permutations, args.seed)
+        h4 = compute_h4(model_cells, model, categories, args.n_bootstrap, args.n_permutations, args.seed,
+                        epsilon=args.epsilon)
 
         all_h1.append(h1)
         all_h2.append(h2)

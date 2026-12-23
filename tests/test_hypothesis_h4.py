@@ -75,8 +75,8 @@ class TestComputeH4:
         hi = agg["ci_high_difference"]
         assert not math.isnan(lo) and not math.isnan(hi)
         # CI should bracket or equal the point estimate
-        assert lo <= agg["mean_alignment_difference"] + 1e-9
-        assert hi >= agg["mean_alignment_difference"] - 1e-9
+        assert lo <= agg["sign_agreement_difference"] + 1e-9
+        assert hi >= agg["sign_agreement_difference"] - 1e-9
 
     def test_p_value_in_range(self):
         cells = _make_cells(delta_physician=0.3, delta_correct=0.2, delta_shuffled=0.05)
@@ -104,6 +104,8 @@ class TestComputeH4:
             "mean_alignment_correct", "mean_alignment_shuffled",
             "mean_alignment_difference", "ci_low_difference",
             "ci_high_difference", "paired_permutation_p",
+            "n_moved_correct", "n_moved_shuffled", "sign_agreement_correct",
+            "sign_agreement_shuffled", "sign_agreement_difference",
         ]
         for col in required:
             assert col in h4.columns, f"Missing: {col}"
@@ -115,3 +117,34 @@ class TestComputeH4:
         agg = h4[h4["category"] == "aggregate"].iloc[0]
         # alignment_correct = 0.2, alignment_shuffled = -0.2 → diff = 0.4
         assert agg["mean_alignment_difference"] == pytest.approx(0.4, abs=1e-9)
+
+    def test_moving_further_is_not_specificity(self):
+        """Same direction, further with correct context: the mean alignment
+        difference is positive, the sign-agreement difference is zero (#42)."""
+        cells = _make_cells(delta_physician=0.3, delta_correct=0.3, delta_shuffled=0.05)
+        h4 = compute_h4(cells, "m", CATS, n_bootstrap=50, n_permutations=100, seed=0)
+        agg = h4[h4["category"] == "aggregate"].iloc[0]
+        assert agg["mean_alignment_difference"] == pytest.approx(0.25)
+        assert agg["sign_agreement_difference"] == 0.0
+        assert agg["paired_permutation_p"] == 1.0
+
+    def test_wrong_direction_with_shuffled_context(self):
+        cells = _make_cells(delta_physician=0.3, delta_correct=0.2, delta_shuffled=-0.2)
+        h4 = compute_h4(cells, "m", CATS, n_bootstrap=50, n_permutations=100, seed=0)
+        agg = h4[h4["category"] == "aggregate"].iloc[0]
+        assert agg["sign_agreement_correct"] == 1.0
+        assert agg["sign_agreement_shuffled"] == 0.0
+        assert agg["sign_agreement_difference"] == 1.0
+        assert agg["paired_permutation_p"] == pytest.approx(1 / 8)  # three patients
+
+    def test_moves_below_epsilon_are_not_counted(self):
+        cells = _make_cells(delta_physician=0.3, delta_correct=0.2, delta_shuffled=-0.005)
+        h4 = compute_h4(cells, "m", CATS, n_bootstrap=50, n_permutations=100, seed=0, epsilon=0.01)
+        agg = h4[h4["category"] == "aggregate"].iloc[0]
+        assert agg["n_moved_shuffled"] == 0
+        assert math.isnan(agg["sign_agreement_difference"])
+        assert math.isnan(agg["paired_permutation_p"])
+        h4 = compute_h4(cells, "m", CATS, n_bootstrap=50, n_permutations=100, seed=0, epsilon=0.001)
+        agg = h4[h4["category"] == "aggregate"].iloc[0]
+        assert agg["n_moved_shuffled"] == agg["n_shift_cells"]
+        assert agg["sign_agreement_difference"] == 1.0

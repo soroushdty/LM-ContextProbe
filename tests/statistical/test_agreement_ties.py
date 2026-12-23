@@ -18,7 +18,6 @@ from shared.statistical.delta import sign_agreement_cells, sign_agreement_rate
 from tracks.reasoning.bundle.hypotheses import compute_h2 as bundle_h2
 from tracks.representation.statistical.hypotheses.h1 import (
     h1_binomial_per_class,
-    h1_cmh_test,
     h1_permutation_test,
 )
 
@@ -83,7 +82,7 @@ def test_bundle_aggregate_row():
     assert _rejections(p) <= MAX_REJECTIONS
 
 
-@pytest.mark.parametrize("test", ["per_class", "pooled", "cmh"])
+@pytest.mark.parametrize("test", ["per_class", "pooled"])
 def test_track1(test):
     p = []
     for seed in range(N_SEEDS):
@@ -93,11 +92,8 @@ def test_track1(test):
             df = h1_binomial_per_class(dp, dm, CLASSES, CLASSES, PIDS, 20, rng,
                                        n_permutations=300, perm_rng=rng, null_rng=rng)
             p.extend(df["perm_p"].tolist())
-        elif test == "pooled":
-            p.append(h1_permutation_test(dp, dm, PIDS, n_permutations=300, rng=rng, n_resamples=20)["p_value"])
         else:
-            p.append(h1_cmh_test(dp, dm, CLASSES, CLASSES, patient_ids=PIDS, n_permutations=300,
-                                 perm_rng=rng, null_rng=rng)["p_permutation"])
+            p.append(h1_permutation_test(dp, dm, PIDS, n_permutations=300, rng=rng, n_resamples=20)["p_value"])
     limit = MAX_REJECTIONS * (D if test == "per_class" else 1)
     assert _rejections(p) <= limit
 

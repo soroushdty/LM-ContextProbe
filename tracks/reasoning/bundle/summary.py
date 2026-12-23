@@ -101,6 +101,7 @@ def make_hypothesis_summary(
         class_correspondence_pearson_shuffled = _h3val("pearson_shuffled")
         class_correspondence_spearman_shuffled = _h3val("spearman_shuffled")
 
+        context_specificity_sign_agreement_difference = _agg(h4_c, "sign_agreement_difference")
         context_specificity_mean_alignment_difference = _agg(h4_c, "mean_alignment_difference")
         context_specificity_ci_low = _agg(h4_c, "ci_low_difference")
         context_specificity_ci_high = _agg(h4_c, "ci_high_difference")
@@ -110,7 +111,7 @@ def make_hypothesis_summary(
         interpretation_flag = _assign_flag(
             context_sensitivity_mean_abs_delta_correct,
             context_specificity_ci_low,
-            context_specificity_mean_alignment_difference,
+            context_specificity_sign_agreement_difference,
             epsilon,
         )
 
@@ -137,6 +138,7 @@ def make_hypothesis_summary(
                 "class_correspondence_spearman_correct": class_correspondence_spearman_correct,
                 "class_correspondence_pearson_shuffled": class_correspondence_pearson_shuffled,
                 "class_correspondence_spearman_shuffled": class_correspondence_spearman_shuffled,
+                "context_specificity_sign_agreement_difference": context_specificity_sign_agreement_difference,
                 "context_specificity_mean_alignment_difference": context_specificity_mean_alignment_difference,
                 "context_specificity_ci_low": context_specificity_ci_low,
                 "context_specificity_ci_high": context_specificity_ci_high,
@@ -152,10 +154,15 @@ def make_hypothesis_summary(
 def _assign_flag(
     h1_mean_abs_delta_correct: float,
     h4_ci_low: float,
-    h4_mean_diff: float,
+    h4_difference: float,
     epsilon: float,
 ) -> str:
-    """Assign interpretation flag from context sensitivity and context specificity."""
+    """Assign interpretation flag from context sensitivity and context specificity.
+
+    ``h4_difference`` and ``h4_ci_low`` are on the sign-agreement scale, so a
+    model that only moves further with the correct context is not called
+    patient-specific (#42), and 0.05 means five percentage points of agreement.
+    """
     def _is_nan(v: float) -> bool:
         try:
             return float(v) != float(v)  # NaN check
@@ -166,11 +173,11 @@ def _assign_flag(
         return "failed_validation"
     if h1_mean_abs_delta_correct <= epsilon:
         return "no_context_sensitivity"
-    if _is_nan(h4_ci_low) or _is_nan(h4_mean_diff):
+    if _is_nan(h4_ci_low) or _is_nan(h4_difference):
         return "failed_validation"
     if h4_ci_low <= 0:
         return "nonspecific_context_inflation"
-    if h4_mean_diff < 0.05:
+    if h4_difference < 0.05:
         return "modest_patient_specific_alignment"
     return "strong_patient_specific_alignment"
 
@@ -178,7 +185,7 @@ def _assign_flag(
 def make_model_comparison_summary(
     hypothesis_summary: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Create model comparison summary sorted by context specificity (alignment difference).
+    """Create model comparison summary sorted by context specificity (sign-agreement difference).
 
     Parameters
     ----------
@@ -188,7 +195,7 @@ def make_model_comparison_summary(
     Returns
     -------
     pd.DataFrame
-        Models ranked by context_specificity_mean_alignment_difference descending.
+        Models ranked by context_specificity_sign_agreement_difference descending.
     """
     cols = [
         "model",
@@ -198,6 +205,7 @@ def make_model_comparison_summary(
         "directional_alignment_mean_alignment_shuffled",
         "class_correspondence_pearson_correct",
         "class_correspondence_spearman_correct",
+        "context_specificity_sign_agreement_difference",
         "context_specificity_mean_alignment_difference",
         "context_specificity_ci_low",
         "context_specificity_ci_high",
@@ -208,7 +216,7 @@ def make_model_comparison_summary(
     available = [c for c in cols if c in hypothesis_summary.columns]
     df = hypothesis_summary[available].copy()
 
-    sort_col = "context_specificity_mean_alignment_difference"
+    sort_col = "context_specificity_sign_agreement_difference"
     if sort_col in df.columns:
         df = df.sort_values(sort_col, ascending=False, na_position="last")
 

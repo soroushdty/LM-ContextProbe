@@ -24,7 +24,6 @@ from shared.evaluation.hypothesis_analyzer import (
     HypothesisAnalyzer,
     patient_cluster_bootstrap,
     permutation_test_h3,
-    permutation_test_h4,
 )
 
 
@@ -482,7 +481,7 @@ class TestBootstrapCI:
         assert result["ci_lower_alignment"] <= result["mean_alignment"] <= result["ci_upper_alignment"]
 
     def test_h4_bootstrap_ci_containment(self) -> None:
-        """H4 bootstrap CI lower ≤ mean_diff ≤ upper."""
+        """H4 bootstrap CI lower ≤ sign-agreement difference ≤ upper."""
         n = 24
         patient_ids = np.array([f"P{i % 4}" for i in range(n)])
         ds = _FakePairedDataset(patient_ids=patient_ids, category_names=CATEGORY_NAMES)
@@ -498,7 +497,7 @@ class TestBootstrapCI:
 
         result = analyzer.compute_h4(cf, cc, sc, dp)
 
-        assert result["ci_lower"] <= result["mean_diff"] <= result["ci_upper"]
+        assert result["ci_lower"] <= result["sign_agreement_difference"] <= result["ci_upper"]
 
 
 # ---------------------------------------------------------------------------
@@ -519,18 +518,6 @@ class TestPermutationPValue:
 
         assert 0.0 <= p <= 1.0
 
-    def test_permutation_h4_p_value_range(self) -> None:
-        """permutation_test_h4 returns p-value in [0, 1]."""
-        rng = np.random.default_rng(11)
-        n = 20
-        patient_ids = np.array([f"P{i % 4}" for i in range(n)])
-        align_c = rng.random(n)
-        align_s = rng.random(n)
-
-        p = permutation_test_h4(align_c, align_s, patient_ids, n_permutations=200, rng=np.random.default_rng(0))
-
-        assert 0.0 <= p <= 1.0
-
     def test_permutation_h3_deterministic(self) -> None:
         """permutation_test_h3 is deterministic given the same seed."""
         rng_a = np.random.default_rng(42)
@@ -540,17 +527,5 @@ class TestPermutationPValue:
 
         p1 = permutation_test_h3(mean_dp, mean_llm, n_permutations=100, rng=rng_a)
         p2 = permutation_test_h3(mean_dp, mean_llm, n_permutations=100, rng=rng_b)
-
-        assert p1 == pytest.approx(p2, abs=1e-12)
-
-    def test_permutation_h4_deterministic(self) -> None:
-        """permutation_test_h4 is deterministic given the same seed."""
-        n = 16
-        patient_ids = np.array([f"P{i % 4}" for i in range(n)])
-        align_c = np.linspace(0.1, 0.9, n)
-        align_s = np.linspace(0.05, 0.85, n)
-
-        p1 = permutation_test_h4(align_c, align_s, patient_ids, n_permutations=100, rng=np.random.default_rng(7))
-        p2 = permutation_test_h4(align_c, align_s, patient_ids, n_permutations=100, rng=np.random.default_rng(7))
 
         assert p1 == pytest.approx(p2, abs=1e-12)

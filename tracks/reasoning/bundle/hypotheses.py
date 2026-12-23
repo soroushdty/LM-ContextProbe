@@ -16,7 +16,7 @@ Reuses:
 - ``shared.statistical.bootstrap.patient_block_bootstrap``
 - ``shared.statistical.cluster_tests.within_cluster_permutation_test``
 - ``shared.evaluation.hypothesis_analyzer.permutation_test_h3``
-- ``shared.evaluation.hypothesis_analyzer.permutation_test_h4``
+- ``shared.evaluation.hypothesis_analyzer.sign_agreement_difference_test``
 """
 
 from __future__ import annotations
@@ -34,7 +34,10 @@ from shared.statistical.cluster_tests import (
     cluster_sign_flip_test,
     within_cluster_permutation_test,
 )
-from shared.evaluation.hypothesis_analyzer import permutation_test_h3, permutation_test_h4
+from shared.evaluation.hypothesis_analyzer import (
+    permutation_test_h3,
+    sign_agreement_difference_test,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -563,8 +566,14 @@ def compute_h4(
     n_bootstrap: int = 1000,
     n_permutations: int = 10000,
     seed: int = 2026,
+    epsilon: float = 0.01,
 ) -> pd.DataFrame:
-    """Compute context specificity (formerly H4): correct-context alignment vs shuffled-context (Δ_physician ≠ 0).
+    """Compute context specificity (formerly H4): sign agreement with correct vs shuffled context (Δ_physician ≠ 0).
+
+    The statistic is the sign-agreement rate with correct context minus the
+    rate with shuffled context, each on the cells where the LLM moved
+    (|Δ_LLM| ≥ epsilon).  The difference in mean alignment is reported for
+    description; it also responds to how far the LLM moves (#42).
 
     Parameters
     ----------
@@ -577,18 +586,22 @@ def compute_h4(
     n_bootstrap:
         Bootstrap resamples for CI.
     n_permutations:
-        Permutation iterations for p-value.
+        Swap-test replicates for the p-value.
     seed:
         RNG seed.
+    epsilon:
+        Threshold for near-zero LLM deltas (treated as no movement).
 
     Returns
     -------
     pd.DataFrame
         One aggregate row + one per-category row.
-        Columns: model, category, n_patients, n_shift_cells,
-        mean_alignment_correct, mean_alignment_shuffled,
-        mean_alignment_difference, ci_low_difference, ci_high_difference,
-        paired_permutation_p.
+        Columns: model, category, n_patients, n_shift_cells, n_moved_correct,
+        n_moved_shuffled, sign_agreement_correct, sign_agreement_shuffled,
+        sign_agreement_difference, ci_low_difference, ci_high_difference
+        (CI of the sign-agreement difference), paired_permutation_p (swap
+        test of it), mean_alignment_correct, mean_alignment_shuffled,
+        mean_alignment_difference.
     """
     df = cells_df.copy()
     patient_col = "patient" if "patient" in df.columns else "patient_id"
@@ -604,28 +617,35 @@ def compute_h4(
         n_patients = int(sub[patient_col].nunique())
         n_shift_cells = len(sub)
 
-        ac = sub["alignment_correct"].to_numpy(dtype=float)
-        as_ = sub["alignment_shuffled"].to_numpy(dtype=float)
-        diff = sub["alignment_difference"].to_numpy(dtype=float)
-
-        mean_ac = float(np.mean(ac))
-        mean_as = float(np.mean(as_))
-        pt_diff, lo, hi = _bootstrap_scalar(diff, pids, n_bootstrap, seed)
-
-        rng_perm = np.random.default_rng(seed + 2)
-        p = permutation_test_h4(ac, as_, pids, n_permutations, rng_perm)
+        dc = sub["delta_llm_correct"].to_numpy(dtype=float)
+        ds = sub["delta_llm_shuffled"].to_numpy(dtype=float)
+        res = sign_agreement_difference_test(
+            sub["delta_physician"].to_numpy(dtype=float),
+            np.where(np.abs(dc) < epsilon, 0.0, dc),
+            np.where(np.abs(ds) < epsilon, 0.0, ds),
+            pids,
+            n_bootstrap,
+            n_permutations,
+            np.random.default_rng(seed),
+            np.random.default_rng(seed + 2),
+        )
 
         return {
             "model": model,
             "category": category,
             "n_patients": n_patients,
             "n_shift_cells": n_shift_cells,
-            "mean_alignment_correct": mean_ac,
-            "mean_alignment_shuffled": mean_as,
-            "mean_alignment_difference": pt_diff,
-            "ci_low_difference": lo,
-            "ci_high_difference": hi,
-            "paired_permutation_p": p,
+            "n_moved_correct": res["n_moved_correct"],
+            "n_moved_shuffled": res["n_moved_shuffled"],
+            "sign_agreement_correct": res["sign_agreement_correct"],
+            "sign_agreement_shuffled": res["sign_agreement_shuffled"],
+            "sign_agreement_difference": res["sign_agreement_difference"],
+            "ci_low_difference": res["ci_lower"],
+            "ci_high_difference": res["ci_upper"],
+            "paired_permutation_p": res["p_value"],
+            "mean_alignment_correct": float(sub["alignment_correct"].mean()),
+            "mean_alignment_shuffled": float(sub["alignment_shuffled"].mean()),
+            "mean_alignment_difference": float(sub["alignment_difference"].mean()),
         }
 
     rows.append(_compute_row(np.ones(len(df), dtype=bool), _AGGREGATE_LABEL))
@@ -644,8 +664,11 @@ def _nan_h4_row(model: str, category: str) -> dict:
     return {
         "model": model, "category": category,
         "n_patients": 0, "n_shift_cells": 0,
-        "mean_alignment_correct": nan, "mean_alignment_shuffled": nan,
-        "mean_alignment_difference": nan,
+        "n_moved_correct": 0, "n_moved_shuffled": 0,
+        "sign_agreement_correct": nan, "sign_agreement_shuffled": nan,
+        "sign_agreement_difference": nan,
         "ci_low_difference": nan, "ci_high_difference": nan,
         "paired_permutation_p": nan,
+        "mean_alignment_correct": nan, "mean_alignment_shuffled": nan,
+        "mean_alignment_difference": nan,
     }

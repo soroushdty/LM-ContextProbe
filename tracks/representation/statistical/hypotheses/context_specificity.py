@@ -4,19 +4,20 @@ Same endpoint and statistic as Track 3's context specificity (formerly
 Track 3's H4); see shared/endpoints.py.  Both tracks call
 ``shared.evaluation.hypothesis_analyzer.context_specificity_test``.
 
-On cells with a non-zero physician delta, the alignment of a model delta is
-``sign(Δ_p) · Δ_m``.  The statistic is the mean of
-``alignment(Δ_m) − alignment(Δ_shuffled)``. Both deltas come from the same
-leave-pair-out Stage 2 head, which saw neither the patient nor the patient
-whose context it is swapped for: Δ_m with the patient's own context vector
-and Δ_shuffled with the partner's.  A positive value means the model moves toward the physicians more
-with the correct patient's context than with another patient's, rather than
-shifting the same way whatever context it is given.
+The statistic is the sign-agreement rate of Δ_m with the physician deltas
+minus the rate of Δ_shuffled, each on the cells where it moved.  Both deltas
+come from the same leave-pair-out Stage 2 head, which saw neither the patient
+nor the patient whose context it is swapped for: Δ_m with the patient's own
+context vector and Δ_shuffled with the partner's.  A positive value means the
+model moves the physicians' way more often with the correct patient's context
+than with another patient's, rather than shifting the same way whatever
+context it is given.  The difference in mean alignment ``sign(Δ_p) · Δ`` is
+reported for description; it also responds to how far the model moves (#42).
 
 Two outputs:
   1. Pooled over confirmatory-eligible classes, as Track 1's pooled
      directional alignment is: patient-cluster bootstrap CI and one-sided
-     patient-cluster sign-flip test.  This is the confirmatory result.
+     patient-cluster swap test.  This is the confirmatory result.
   2. Per class, with the same statistic and test and BH correction across
      eligible classes.
 """
@@ -43,6 +44,11 @@ def _result_fields(res: dict) -> dict:
     return {
         "n_cells": res["n_cells"],
         "n_patients": res["n_patients"],
+        "n_moved_correct": res["n_moved_correct"],
+        "n_moved_shuffled": res["n_moved_shuffled"],
+        "sign_agreement_correct": res["sign_agreement_correct"],
+        "sign_agreement_shuffled": res["sign_agreement_shuffled"],
+        "sign_agreement_difference": res["sign_agreement_difference"],
         "mean_alignment_correct": res["mean_alignment_correct"],
         "mean_alignment_shuffled": res["mean_alignment_shuffled"],
         "mean_alignment_difference": res["mean_diff"],
@@ -69,9 +75,11 @@ def context_specificity_pooled(
     Stage 2 head) are left out.
 
     Returns a dict with keys:
-        classes, n_rows, n_cells, n_patients, mean_alignment_correct,
+        classes, n_rows, n_cells, n_patients, n_moved_correct,
+        n_moved_shuffled, sign_agreement_correct, sign_agreement_shuffled,
+        sign_agreement_difference, mean_alignment_correct,
         mean_alignment_shuffled, mean_alignment_difference, ci_lower,
-        ci_upper, p_value
+        ci_upper (CI of sign_agreement_difference), p_value
     """
     dp = np.asarray(delta_p, dtype=np.float64)
     dm = np.asarray(delta_m, dtype=np.float64)
@@ -121,7 +129,9 @@ def context_specificity_per_class(
     confirmatory-eligible classes only.
 
     Returns a DataFrame with columns:
-      Class, n_cells, n_patients, mean_alignment_correct,
+      Class, n_cells, n_patients, n_moved_correct, n_moved_shuffled,
+      sign_agreement_correct, sign_agreement_shuffled,
+      sign_agreement_difference, mean_alignment_correct,
       mean_alignment_shuffled, mean_alignment_difference, ci_lower,
       ci_upper, p_value, bh_adj_p, confirmatory
     """

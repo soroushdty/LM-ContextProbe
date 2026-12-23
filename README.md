@@ -65,7 +65,7 @@ The endpoints have the same names in every track (`shared/endpoints.py`; statist
 - **`context_sensitivity`**: Does the correct patient's context move the model's scores more than another patient's (shuffled) context does? Compares mean absolute deltas (context minus context-free) under the two contexts. *(Track 3; formerly H1)*
 - **`directional_alignment`**: Do the model's context-induced deltas agree in sign with the physicians' judgment deltas? *(Track 3, formerly H2; Track 1, formerly H1)*
 - **`class_correspondence`**: Do class-level mean model deltas correlate with class-level mean physician deltas across the categories? *(Track 3; formerly H3)*
-- **`context_specificity`**: Does the correct patient's context produce stronger alignment with the physician deltas than a shuffled (wrong-patient) context? *(Track 3, formerly H4; Track 1)*
+- **`context_specificity`**: Does the correct patient's context move the scores the physicians' way more often than a shuffled (wrong-patient) context does? *(Track 3, formerly H4; Track 1)*
 - **`brier_improvement`**: Does context lower the Brier score against the correct-context reference labels? *(Track 1; formerly H2)*
 
 The default label space is the ten sensitive-data categories used in the SHARES project: behavioral_health, diagnoses, disabilities, infectious_diseases, genetics, medications, sexual_reproductive_health, social_determinants_of_health, violence, other. Other taxonomies are set in config (`classes` and `class_definitions`; see [`docs/adapters.md`](docs/adapters.md#label-space-sharedlabel_spacepy)).

@@ -69,7 +69,7 @@ def _interpretation_paragraph(
 ) -> str:
     h1 = _fmt(row.get("context_sensitivity_mean_abs_delta_correct"), 4)
     h1s = _fmt(row.get("context_sensitivity_mean_abs_delta_shuffled"), 4)
-    h4 = _fmt(row.get("context_specificity_mean_alignment_difference"), 4)
+    h4 = _fmt(row.get("context_specificity_sign_agreement_difference"), 4)
     h4_ci = _fmt_ci(row.get("context_specificity_ci_low"), row.get("context_specificity_ci_high"))
 
     if flag == "no_context_sensitivity":
@@ -84,16 +84,16 @@ def _interpretation_paragraph(
         return (
             f"**{model}**: The model shows context sensitivity "
             f"(context sensitivity correct = {h1}, shuffled = {h1s}), but the context-specificity confidence "
-            f"interval for the alignment difference includes zero ({h4_ci}). "
-            "This means correct context and shuffled context produce comparable "
-            "directional movement. The dominant pattern is **nonspecific context "
+            f"interval for the sign-agreement difference includes zero ({h4_ci}). "
+            "This means correct context and shuffled context move the scores the "
+            "reference's way about equally often. The dominant pattern is **nonspecific context "
             "inflation**: the model reacts to any extra text, not specifically to "
             "the correct patient's information."
         )
     if flag == "modest_patient_specific_alignment":
         return (
             f"**{model}**: The model shows context sensitivity and correct context "
-            f"aligns better than shuffled (context specificity mean diff = {h4}, 95% CI = {h4_ci}). "
+            f"aligns better than shuffled (context specificity sign-agreement difference = {h4}, 95% CI = {h4_ci}). "
             "The CI excludes zero, but the effect is modest (< 0.05). This supports "
             "a **modest patient-specific context-alignment signal**."
         )
@@ -101,7 +101,7 @@ def _interpretation_paragraph(
         return (
             f"**{model}**: The model shows substantial context sensitivity and correct "
             f"context produces meaningfully stronger directional alignment than shuffled "
-            f"context (context specificity mean diff = {h4}, 95% CI = {h4_ci}). This supports a "
+            f"context (context specificity sign-agreement difference = {h4}, 95% CI = {h4_ci}). This supports a "
             "**strong patient-specific context-alignment signal**."
         )
     return (
@@ -399,12 +399,14 @@ def _section_h4(h4_df: pd.DataFrame, cats: list[str]) -> str:
             continue
         r = agg.iloc[0]
         lines.append(f"### Model: `{model}`\n")
-        lines.append(f"- **Mean alignment difference (correct − shuffled):** "
-                     f"{_fmt(r.get('mean_alignment_difference'))}")
+        lines.append(f"- **Sign-agreement difference (correct − shuffled):** "
+                     f"{_fmt(r.get('sign_agreement_difference'))}")
         lines.append(f"- **95% CI:** {_fmt_ci(r.get('ci_low_difference'), r.get('ci_high_difference'))}")
-        lines.append(f"- **Patient-cluster sign-flip p-value:** {_fmt_p(r.get('paired_permutation_p'))}\n")
+        lines.append(f"- **Patient-cluster swap-test p-value:** {_fmt_p(r.get('paired_permutation_p'))}")
+        lines.append(f"- **Mean alignment difference (descriptive; also responds to how far "
+                     f"the model moves):** {_fmt(r.get('mean_alignment_difference'))}\n")
 
-        lines.append("| Category | Mean Diff | CI | n Shift Cells | p-value |")
+        lines.append("| Category | Sign-agreement diff | CI | n Shift Cells | p-value |")
         lines.append("|---|---|---|---|---|")
         for cat in cats:
             cat_row = grp[grp["category"] == cat]
@@ -412,7 +414,7 @@ def _section_h4(h4_df: pd.DataFrame, cats: list[str]) -> str:
                 continue
             cr = cat_row.iloc[0]
             lines.append(
-                f"| {cat} | {_fmt(cr.get('mean_alignment_difference'))} | "
+                f"| {cat} | {_fmt(cr.get('sign_agreement_difference'))} | "
                 f"{_fmt_ci(cr.get('ci_low_difference'), cr.get('ci_high_difference'))} | "
                 f"{cr.get('n_shift_cells', 'N/A')} | "
                 f"{_fmt_p(cr.get('paired_permutation_p'))} |"
@@ -427,10 +429,10 @@ def _section_model_comparison(model_comparison: pd.DataFrame) -> str:
         return "## Model Comparison\n\nNo models to compare."
     lines = [
         "## Model Comparison\n",
-        "Models ranked by context-specificity mean alignment difference (descending). "
+        "Models ranked by context-specificity sign-agreement difference (descending). "
         "Context specificity is the primary patient-specific context endpoint.\n",
     ]
-    cols = ["rank", "model", "context_specificity_mean_alignment_difference", "context_specificity_ci_low", "context_specificity_ci_high",
+    cols = ["rank", "model", "context_specificity_sign_agreement_difference", "context_specificity_ci_low", "context_specificity_ci_high",
             "context_specificity_p_value", "context_sensitivity_mean_abs_delta_correct", "context_sensitivity_mean_abs_delta_shuffled",
             "interpretation_flag"]
     avail = [c for c in cols if c in model_comparison.columns]

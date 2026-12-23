@@ -622,6 +622,19 @@ class TestManualMHFallback:
             f"Expected OR=4.0, got {result['common_odds_ratio']}"
         )
 
+    def test_manual_mh_ci_single_stratum_is_woolf(self):
+        """With one stratum the RBG variance reduces to 1/a + 1/b + 1/c + 1/d."""
+        from tracks.representation.statistical.hypotheses.h1 import _manual_mh
+        result = _manual_mh([np.array([[8., 2.], [5., 5.]])])
+        se = np.sqrt(1 / 8 + 1 / 2 + 1 / 5 + 1 / 5)
+        assert result["ci_lower"] == pytest.approx(np.exp(np.log(4.0) - 1.959964 * se), rel=1e-5)
+        assert result["ci_upper"] == pytest.approx(np.exp(np.log(4.0) + 1.959964 * se), rel=1e-5)
+
+    def test_manual_mh_ci_undefined_without_discordant_cells(self):
+        from tracks.representation.statistical.hypotheses.h1 import _manual_mh
+        result = _manual_mh([np.array([[8., 0.], [0., 5.]])])
+        assert np.isnan(result["ci_lower"]) and np.isnan(result["ci_upper"])
+
     def test_manual_mh_null_case(self):
         """Symmetric table → OR = 1.0."""
         from tracks.representation.statistical.hypotheses.h1 import _manual_mh

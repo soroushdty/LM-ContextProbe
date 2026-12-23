@@ -37,6 +37,7 @@ def _make_hypothesis_summary_df(models=("model_a",), flag="strong_patient_specif
                 "class_correspondence_spearman_correct": 0.65,
                 "class_correspondence_pearson_shuffled": 0.1,
                 "class_correspondence_spearman_shuffled": 0.05,
+                "context_specificity_sign_agreement_difference": 0.1,
                 "context_specificity_mean_alignment_difference": 0.1,
                 "context_specificity_ci_low": 0.02,
                 "context_specificity_ci_high": 0.18,
@@ -143,6 +144,7 @@ def _make_minimal_dfs():
                     "n_shift_cells": 10,
                     "mean_alignment_correct": 0.15,
                     "mean_alignment_shuffled": 0.05,
+                    "sign_agreement_difference": 0.1,
                     "mean_alignment_difference": 0.1,
                     "ci_low_difference": 0.02,
                     "ci_high_difference": 0.18,
@@ -269,8 +271,9 @@ class TestMakeHypothesisSummary:
         }])
         h4 = pd.DataFrame([{
             "model": model, "category": "aggregate",
-            "mean_alignment_difference": 0.1, "ci_low_difference": 0.02,
-            "ci_high_difference": 0.18, "paired_permutation_p": 0.03,
+            "sign_agreement_difference": 0.1, "mean_alignment_difference": 0.1,
+            "ci_low_difference": 0.02, "ci_high_difference": 0.18,
+            "paired_permutation_p": 0.03,
         }])
         cells = pd.DataFrame([
             {"model": model, "patient": "P0", "category": "behavioral_health",
@@ -300,10 +303,19 @@ class TestMakeHypothesisSummary:
         hs = make_hypothesis_summary(h1, h2, h3c, h4, cells, failed, epsilon=0.01)
         assert hs.iloc[0]["interpretation_flag"] == "nonspecific_context_inflation"
 
+    def test_interpretation_flag_ignores_mean_alignment_difference(self):
+        """A large mean alignment difference with no gain in sign agreement is
+        a model that moves further, not a patient-specific one (#42)."""
+        h1, h2, h3c, h4, cells, failed = self._make_simple_dfs()
+        h4["mean_alignment_difference"] = 0.5
+        h4["sign_agreement_difference"] = 0.03
+        hs = make_hypothesis_summary(h1, h2, h3c, h4, cells, failed, epsilon=0.01)
+        assert hs.iloc[0]["interpretation_flag"] == "modest_patient_specific_alignment"
+
     def test_model_comparison_sorted_by_h4(self):
         h1a, h2a, h3ca, h4a, cells_a, failed = self._make_simple_dfs("model_a")
         h1b, h2b, h3cb, h4b, cells_b, _ = self._make_simple_dfs("model_b")
-        h4b["mean_alignment_difference"] = 0.5  # model_b has higher H4
+        h4b["sign_agreement_difference"] = 0.5  # model_b has higher H4
         h1_all = pd.concat([h1a, h1b])
         h2_all = pd.concat([h2a, h2b])
         h3c_all = pd.concat([h3ca, h3cb])

@@ -1,0 +1,2 @@
+seed=2026 reps=500 n_permutations=500
+defaults={'scenario': 'unrelated', 'effect': 0.0, 'n_patients': 10, 'items_per_patient': 20, 'n_categories': 10, 'n_observers': 2, 'base_logit_mean': -2.0, 'base_logit_sd': 3.0, 'shift_mean': 0.5, 'shift_category_sd': 0.5, 'patient_sd': 0.7, 'item_sd': 0.7, 'interaction_sd': 0.7, 'observer_sd': 0.5, 'row_sd': 0.0, 'category_seed': 0, 'model_cf_sd': 0.5, 'model_patient_sd': 0.3, 'model_noise_sd': 0.5, 'score_round': 0.05, 'shared_direction': 0.5}

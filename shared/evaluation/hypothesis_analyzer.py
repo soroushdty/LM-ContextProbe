@@ -5,8 +5,8 @@ Computes Track 3's endpoints (shared/endpoints.py) with patient-cluster
 bootstrap CIs and permutation-test p-values: context sensitivity (formerly
 H1, tested against shuffled context with a patient-cluster sign-flip test),
 directional alignment (H2, within-patient permutation null), class-level
-correspondence (H3) and context specificity (H4, patient-cluster sign-flip
-test). Method names keep the old
+correspondence (H3) and context specificity (H4, patient-cluster swap test).
+Method names keep the old
 numbers (compute_h1 ... compute_h4).
 
 ``context_specificity_test`` is the context specificity computation itself;
@@ -40,6 +40,7 @@ from shared.label_space import DEFAULT_LABEL_SPACE
 from shared.statistical.bootstrap import patient_block_bootstrap
 from shared.statistical.cluster_tests import (
     cluster_sign_flip_test,
+    cluster_swap_test,
     within_cluster_permutation_test,
 )
 from shared.statistical.delta import (
@@ -153,51 +154,80 @@ def permutation_test_h3(
     return p_value
 
 
-def permutation_test_h4(
-    align_correct: np.ndarray,
-    align_shuffled: np.ndarray,
+def sign_agreement_difference_test(
+    delta_reference: np.ndarray,
+    delta_correct: np.ndarray,
+    delta_shuffled: np.ndarray,
     patient_ids: np.ndarray,
+    n_bootstrap: int = 1000,
     n_permutations: int = 10_000,
-    rng: np.random.Generator | None = None,
-) -> float:
-    """Patient-cluster sign-flip test for H4 (correct vs shuffled alignment).
+    bootstrap_rng: np.random.Generator | None = None,
+    permutation_rng: np.random.Generator | None = None,
+) -> dict[str, Any]:
+    """Sign-agreement rate with correct context minus with shuffled context.
 
-    Under the null, correct and shuffled context are exchangeable for a
-    patient, so the sign of each patient's summed difference
-    ``align_correct - align_shuffled`` can be flipped.  All of a patient's
-    cells (context_entity_id) are flipped together, which preserves
-    within-patient correlation.  Exact when ``2 ** n_patients <=
-    n_permutations``; see ``shared.statistical.cluster_tests``.
+    Each rate is computed on its own moved cells
+    (``shared.statistical.delta.sign_agreement_cells``), so it depends on the
+    direction of the model's moves and not on their size (#42).
 
     Parameters
     ----------
-    align_correct:
-        1-D array of alignment values for the reference_correct_context
-        condition (already restricted to non-zero delta_reference cells).
-    align_shuffled:
-        1-D array of alignment values for the shuffled-context condition,
-        parallel to ``align_correct``.
+    delta_reference, delta_correct, delta_shuffled:
+        Parallel 1-D arrays of cells.
     patient_ids:
-        1-D array of context_entity_id values parallel to ``align_correct``.
-    n_permutations:
-        Monte Carlo replicates when exact enumeration is too large
-        (default 10 000).
-    rng:
-        Optional ``numpy.random.Generator`` for the Monte Carlo path.
+        Parallel 1-D array, the cluster of each cell.
+    n_bootstrap, n_permutations:
+        Patient-cluster bootstrap resamples and swap-test replicates.
+    bootstrap_rng, permutation_rng:
+        Generators for the bootstrap and the swap test.
 
     Returns
     -------
-    float
-        One-sided p-value for mean(correct - shuffled) > 0.
+    dict with keys ``sign_agreement_correct``, ``sign_agreement_shuffled``,
+    ``sign_agreement_difference``, ``ci_lower``, ``ci_upper``, ``p_value``
+    (one-sided patient-cluster swap test), ``n_moved_correct`` and
+    ``n_moved_shuffled``.  The difference, its CI and the p-value are NaN if
+    the model never moved on a reference-moved cell under one of the
+    conditions.
     """
-    align_correct = np.asarray(align_correct, dtype=float)
-    align_shuffled = np.asarray(align_shuffled, dtype=float)
-    return cluster_sign_flip_test(
-        align_correct - align_shuffled,
-        np.asarray(patient_ids),
-        n_permutations=n_permutations,
-        rng=rng,
-    )
+    _, cluster = np.unique(patient_ids, return_inverse=True)
+
+    def _per_patient(delta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        agree = sign_agreement_mask(delta_reference, delta).astype(float)
+        moved = sign_agreement_cells(delta_reference, delta).astype(float)
+        return np.bincount(cluster, weights=agree), np.bincount(cluster, weights=moved)
+
+    def _rate(successes: np.ndarray, trials: np.ndarray) -> float:
+        total = float(trials.sum())
+        return float(successes.sum()) / total if total > 0 else float("nan")
+
+    agree_c, moved_c = _per_patient(delta_correct)
+    agree_s, moved_s = _per_patient(delta_shuffled)
+    rate_c, rate_s = _rate(agree_c, moved_c), _rate(agree_s, moved_s)
+    difference = rate_c - rate_s
+
+    nan = float("nan")
+    ci_lower = ci_upper = p_value = nan
+    if not np.isnan(difference):
+        def _difference(idx: np.ndarray) -> float:
+            return _rate(agree_c[idx], moved_c[idx]) - _rate(agree_s[idx], moved_s[idx])
+
+        ci_lower, ci_upper = patient_block_bootstrap(
+            _difference, np.arange(agree_c.size), n_bootstrap, bootstrap_rng,
+        )
+        p_value = cluster_swap_test(
+            agree_c, moved_c, agree_s, moved_s, n_permutations, permutation_rng,
+        )
+    return {
+        "sign_agreement_correct": rate_c,
+        "sign_agreement_shuffled": rate_s,
+        "sign_agreement_difference": difference,
+        "ci_lower": ci_lower,
+        "ci_upper": ci_upper,
+        "p_value": p_value,
+        "n_moved_correct": int(moved_c.sum()),
+        "n_moved_shuffled": int(moved_s.sum()),
+    }
 
 
 def context_specificity_test(
@@ -210,13 +240,17 @@ def context_specificity_test(
     bootstrap_rng: np.random.Generator | None = None,
     permutation_rng: np.random.Generator | None = None,
 ) -> dict[str, Any]:
-    """Context specificity: alignment with correct vs shuffled context.
+    """Context specificity: sign agreement with correct vs shuffled context.
 
-    On cells with ``delta_reference != 0``, the alignment of a model delta is
-    ``sign(delta_reference) * delta``.  The statistic is the mean over those
-    cells of ``alignment(delta_model) - alignment(delta_shuffled)``.  Both
-    tracks compute the endpoint with this function, so their values can be
-    compared.
+    The statistic is the sign-agreement rate with correct context minus the
+    rate with shuffled context (``sign_agreement_difference_test``).  It asks
+    whether the correct context moves the scores the reference's way more
+    often, not whether it moves them further: a difference in mean alignment
+    ``sign(delta_reference) * delta`` also responds to how far the model
+    moves, and a model that moved further with the correct context passed it
+    without aligning any better (#42).  That difference is still reported, as
+    ``mean_diff``, for description.  Both tracks compute the endpoint with
+    this function, so their values can be compared.
 
     Parameters
     ----------
@@ -228,21 +262,23 @@ def context_specificity_test(
         Shape ``(N, D)``: the reference observers' delta.
     patient_ids:
         Shape ``(N,)``: patient of each row, the cluster for the bootstrap
-        and the sign-flip test.
+        and the swap test.
     n_bootstrap:
         Patient-cluster bootstrap resamples for the CI.
     n_permutations:
-        Sign-flip replicates when exact enumeration is too large.
+        Swap-test replicates when exact enumeration is too large.
     bootstrap_rng, permutation_rng:
-        Generators for the bootstrap and the sign-flip test.
+        Generators for the bootstrap and the swap test.
 
     Returns
     -------
-    dict with keys ``mean_alignment_correct``, ``mean_alignment_shuffled``,
-    ``mean_diff``, ``ci_lower``, ``ci_upper`` (CI of ``mean_diff``),
-    ``p_value`` (one-sided patient-cluster sign-flip test of
-    ``mean_diff > 0``), ``n_cells`` and ``n_patients``.  The statistics are
-    NaN if there are no cells with ``delta_reference != 0``.
+    dict with keys ``sign_agreement_correct``, ``sign_agreement_shuffled``,
+    ``sign_agreement_difference``, ``ci_lower``, ``ci_upper`` (CI of the
+    difference), ``p_value`` (one-sided patient-cluster swap test of the
+    difference > 0), ``n_moved_correct``, ``n_moved_shuffled``,
+    ``mean_alignment_correct``, ``mean_alignment_shuffled``, ``mean_diff``
+    (descriptive), ``n_cells`` (cells with ``delta_reference != 0``) and
+    ``n_patients``.  The statistics are NaN if there are no such cells.
     """
     delta_model = np.asarray(delta_model, dtype=float)
     delta_shuffled = np.asarray(delta_shuffled, dtype=float)
@@ -253,47 +289,38 @@ def context_specificity_test(
     if not np.any(nz):
         nan = float("nan")
         return {
-            "mean_alignment_correct": nan,
-            "mean_alignment_shuffled": nan,
-            "mean_diff": nan,
+            "sign_agreement_correct": nan,
+            "sign_agreement_shuffled": nan,
+            "sign_agreement_difference": nan,
             "ci_lower": nan,
             "ci_upper": nan,
             "p_value": nan,
+            "n_moved_correct": 0,
+            "n_moved_shuffled": 0,
+            "mean_alignment_correct": nan,
+            "mean_alignment_shuffled": nan,
+            "mean_diff": nan,
             "n_cells": 0,
             "n_patients": 0,
         }
 
-    sign_ref = np.sign(delta_reference)
     patient_ids_nz = np.broadcast_to(patient_ids[:, None], nz.shape)[nz]  # (M,)
-    align_correct_nz = (sign_ref * delta_model)[nz]  # (M,)
-    align_shuffled_nz = (sign_ref * delta_shuffled)[nz]  # (M,)
-    diff_nz = align_correct_nz - align_shuffled_nz  # (M,)
+    delta_reference_nz = delta_reference[nz]  # (M,)
+    delta_model_nz = delta_model[nz]  # (M,)
+    delta_shuffled_nz = delta_shuffled[nz]  # (M,)
+    sign_ref = np.sign(delta_reference_nz)
+    align_correct_nz = sign_ref * delta_model_nz
+    align_shuffled_nz = sign_ref * delta_shuffled_nz
 
-    def _diff_stat(idx: np.ndarray) -> float:
-        return float(np.mean(diff_nz[idx]))
-
-    ci_lower, ci_upper = patient_cluster_bootstrap(
-        statistic_fn=_diff_stat,
-        data=diff_nz,
-        patient_ids=patient_ids_nz,
-        n_resamples=n_bootstrap,
-        rng=bootstrap_rng,
-    )
-    p_value = permutation_test_h4(
-        align_correct=align_correct_nz,
-        align_shuffled=align_shuffled_nz,
-        patient_ids=patient_ids_nz,
-        n_permutations=n_permutations,
-        rng=permutation_rng,
-    )
     return {
+        **sign_agreement_difference_test(
+            delta_reference_nz, delta_model_nz, delta_shuffled_nz, patient_ids_nz,
+            n_bootstrap, n_permutations, bootstrap_rng, permutation_rng,
+        ),
         "mean_alignment_correct": float(np.mean(align_correct_nz)),
         "mean_alignment_shuffled": float(np.mean(align_shuffled_nz)),
-        "mean_diff": float(np.mean(diff_nz)),
-        "ci_lower": ci_lower,
-        "ci_upper": ci_upper,
-        "p_value": p_value,
-        "n_cells": int(diff_nz.size),
+        "mean_diff": float(np.mean(align_correct_nz - align_shuffled_nz)),
+        "n_cells": int(align_correct_nz.size),
         "n_patients": int(np.unique(patient_ids_nz).size),
     }
 
@@ -819,7 +846,7 @@ class HypothesisAnalyzer:
         shuffled_context_scores: np.ndarray,
         delta_physician: np.ndarray,
     ) -> dict[str, Any]:
-        """Compute H4: mean alignment difference (correct vs shuffled) with CI.
+        """Compute H4: sign-agreement difference (correct vs shuffled) with CI.
 
         Parameters
         ----------
@@ -835,10 +862,12 @@ class HypothesisAnalyzer:
         Returns
         -------
         dict with keys:
-            - ``mean_diff`` (float)
-            - ``ci_lower`` (float)
-            - ``ci_upper`` (float)
-            - ``p_value`` (float) — paired permutation test p-value
+            - ``sign_agreement_correct``, ``sign_agreement_shuffled`` (float)
+            - ``sign_agreement_difference`` (float): correct minus shuffled
+            - ``ci_lower``, ``ci_upper`` (float): CI of the difference
+            - ``p_value`` (float): patient-cluster swap test of the difference
+            - ``mean_diff`` (float): mean alignment difference, descriptive
+              (it also responds to how far the model moves)
 
         All values are ``NaN`` if there are no non-zero delta_reference cells.
         """
@@ -866,5 +895,9 @@ class HypothesisAnalyzer:
         )
         return {
             key: result[key]
-            for key in ("mean_diff", "ci_lower", "ci_upper", "p_value")
+            for key in (
+                "sign_agreement_correct", "sign_agreement_shuffled",
+                "sign_agreement_difference", "ci_lower", "ci_upper", "p_value",
+                "mean_diff",
+            )
         }
