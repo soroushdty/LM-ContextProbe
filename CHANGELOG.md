@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-23
 
 The first archived release (Zenodo DOI). Endpoints and tests are **protocol v1**.
 
