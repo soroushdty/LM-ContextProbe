@@ -2,10 +2,29 @@
 #
 #   python main.py --track adaptation -- --config configs/adaptation_config.yaml
 
-# What learns from each fold's training patients. Available: item_mean, a
-# baseline that scores an item with its mean training label with and without
-# context and ignores what the context says (a non-specific model).
-# Fine-tuning a language model is planned (#13).
+# What learns from each fold's training patients.
+#   item_mean: a baseline that scores an item with its mean training label with
+#     and without context and ignores what the context says (a non-specific
+#     model). Needs no model; also a quick pipeline check.
+#   fine_tune: fine-tunes a Hugging Face model with one sigmoid output per
+#     class, from the same base model in every fold. method: lora needs
+#     `pip install 'lm-contextprobe[adaptation]'`. Example (defaults shown):
+#
+# scorer:
+#   name: fine_tune
+#   model: emilyalsentzer/Bio_ClinicalBERT   # Hugging Face ID or local path
+#   revision: null           # pin a commit for reproducibility
+#   method: lora             # lora | full
+#   lora: {r: 8, alpha: 16, dropout: 0.05, target_modules: null}  # null: peft's default for the architecture
+#   epochs: 3
+#   batch_size: 8
+#   learning_rate: 2.0e-4
+#   weight_decay: 0.0
+#   max_length: 512          # tokens; the context is cut from the end, the item is kept
+#   device: auto             # auto | cpu | cuda | cuda:0 ...
+#   torch_dtype: float32     # float32 | bfloat16 | float16
+#   save_adapters: true      # LoRA adapters per fold, in the run folder. They are
+#                            # trained on patient contexts: handle them like the data.
 scorer:
   name: item_mean
 

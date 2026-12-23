@@ -44,11 +44,16 @@ exclude = ["tests*", "docs*", "data*", "output*"]
 ]
 
 [project.optional-dependencies]
+# Track 2 (adaptation) with scorer.method: lora
+adaptation = [
+  "peft==0.22.0",
+]
 dev = [
   "pytest==8.4.2",
   "pytest-xdist>=3.6",
   "ruff>=0.4",
   "nbconvert>=7",
+  "peft==0.22.0",
 ]
 
 [tool.pytest.ini_options]
