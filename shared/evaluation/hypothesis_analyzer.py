@@ -139,7 +139,8 @@ def permutation_test_h3(
     Returns
     -------
     float
-        p-value = fraction of permuted r values ≥ observed r.
+        p-value = fraction of permuted r values ≥ observed r. NaN when r is
+        undefined because the class means of either side are all equal.
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -148,6 +149,9 @@ def permutation_test_h3(
     mean_delta_llm = np.asarray(mean_delta_llm, dtype=float)
 
     observed_r, _ = scipy.stats.pearsonr(mean_delta_physician, mean_delta_llm)
+    if np.isnan(observed_r):
+        # NaN compares false with everything, which would give p = 0.
+        return float("nan")
 
     permuted_r = np.empty(n_permutations, dtype=float)
     for i in range(n_permutations):
