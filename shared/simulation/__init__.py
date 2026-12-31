@@ -8,6 +8,7 @@ from .generator import (  # noqa: F401
     SCENARIOS,
     SimulatedStudy,
     SimulationDesign,
+    simulate_candidates,
     simulate_study,
 )
 
@@ -15,5 +16,6 @@ __all__ = [
     "SCENARIOS",
     "SimulatedStudy",
     "SimulationDesign",
+    "simulate_candidates",
     "simulate_study",
 ]

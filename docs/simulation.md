@@ -317,6 +317,40 @@ Pairs with a planted difference (20 vs 20 patients):
 | | Context specificity | 0.048 | 0.454 | 0.956 |
 | `attenuated` *a* = 0.05 vs 0.5 | Context sensitivity | 0.020 | 1.000 | 0.968 |
 
+### Comparing runs on one dataset
+
+`scripts/simulate_run_comparison.py` ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)) checks the paired comparison of two runs on the same patients and items (`shared/evaluation/run_comparison.py`; see [`methodology.md`](methodology.md#inference)). Two simulated models score one dataset: same patients, reference labels and context partners, independent model errors. There are 2,000 replicates per pair of models and number of patients (6, 10, 20, 40; 20 items each), with 1,000 bootstrap resamples and 1,000 permutations. True differences come from a dataset of 4,000 patients. Results are in [`simulation/run_comparison/results.csv`](simulation/run_comparison/results.csv).
+
+False-positive rates are over all pairs in which the endpoint is equal in both models. They include a pair in which one model moves few scores, a little, and the other many, by a lot, and pairs that differ in another endpoint:
+
+| Endpoint | False-positive rate (α = 0.05) | CI coverage |
+|---|---|---|
+| Context sensitivity | 0.001–0.016 | 0.979–1.000 |
+| Directional alignment | 0.023–0.058 | 0.943–0.959 |
+| Context specificity | 0.024–0.052 | 0.940–0.969 |
+| Class correspondence | 0.026–0.060 | 0.911–0.999 |
+
+The studentizing matters. Without it, the swap test of directional alignment rejected in 10–11% of 400 replicates of the pair that moves different numbers of scores (a one-off check, not in the results file). Context sensitivity is conservative, as in the other comparisons.
+
+Class correspondence has no true value for a model whose shifts are unrelated to the classes, so its coverage is only over the pairs without such a model. Its test also responds to things other than the pattern over the classes: `aligned` models with *d* = 0.25 and 1.0 have almost the same correlation in a large dataset, but the test rejects in up to 25% of replicates, because noise lowers the weaker model's correlation in a small one. Treat it as descriptive.
+
+Power, by number of patients:
+
+| Pair (A vs B) | Endpoint | True difference | 6 | 10 | 20 | 40 |
+|---|---|---|---|---|---|---|
+| `unrelated` vs `aligned` *d* = 0.5 | Directional alignment | 0.217 | 0.91 | 1.00 | 1.00 | 1.00 |
+|  | Context specificity | 0.105 | 0.20 | 0.56 | 0.91 | 1.00 |
+| `unrelated` vs `nonspecific` *d* = 0.5 | Directional alignment | 0.134 | 0.49 | 0.92 | 1.00 | 1.00 |
+| `aligned` vs `nonspecific`, *d* = 0.5 | Directional alignment | -0.083 | 0.34 | 0.80 | 0.99 | 1.00 |
+|  | Context specificity | -0.109 | 0.28 | 0.68 | 0.97 | 1.00 |
+| `aligned` *d* = 0.25 vs 1.0 | Directional alignment | 0.103 | 0.58 | 0.96 | 1.00 | 1.00 |
+|  | Context specificity | 0.048 | 0.10 | 0.25 | 0.47 | 0.79 |
+| `attenuated` *a* = 0.05 vs 0.5 | Context sensitivity | 0.020 | 0.97 | 1.00 | 1.00 | 1.00 |
+
+With six patients, of the differences in directional alignment and context specificity only the largest was found reliably. With three runs the Holm-adjusted p-value cannot go below 0.094 at six patients, so no pair can be significant after adjustment.
+
+Real runs of one model may have correlated errors, which this simulation leaves out.
+
 ## Limitations
 
 - **One generative model.** The rates above hold for this model of observers and scores. Different variance components, label rates or score rounding give different numbers; the script's parameters make that easy to explore.
