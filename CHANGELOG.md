@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The same shuffled context in every track** (#12). Comparing tracks needs each patient to get the same wrong patient's context in all of them, and they did not. Tracks 1 and 2 paired patients with separate functions that ordered IDs differently (as numbers and as text), so the same seed gave different pairs whenever IDs differ in length (for example 1 to 10). Track 3 draws another patient for every item.
+  - Tracks 1 and 2 now both use `shared.cv.context_swap_groups`, which gives the same pairs whether IDs are stored as numbers or text (`7`, `7.0`, `"7"`, `"07"`). Track 1's own function, `pair_patients_for_context_swap`, is gone.
+  - Track 3 gains `shuffled_context_assignment`: `per_item` (default, unchanged) or `paired`, which gives a patient's items the partner's context that Tracks 1 and 2 use.
+  - Track 3 now writes whose context each item got to `shuffled_context_map.csv`. The documentation said this mapping was saved, but it was not. The run manifest records the seed and the assignment.
+  - The documentation now says that Track 3's per-item draw favours patients with more items; it said the draw was uniform. The draw itself is unchanged.
+  - **Protocol v2.** Track 1's `context_specificity` changes when patient IDs differ in length (for example 1 to 10), because the random pairs differ. Track 2 can change only if patient IDs are zero-padded text. Track 3 does not change, and no endpoint, statistic or test does.
+
 - **Comparing endpoints between datasets** (distribution shift, #6). `scripts/compare_datasets.py` takes two runs of the same model, one per dataset, each given as a config and a folder of score files (Track 3 or Track 2). It reports each endpoint in both datasets and the difference B − A, with a 95% CI and a two-sided p-value (`shared/evaluation/dataset_comparison.py`).
   - The statistics are Track 3's, recomputed from per-patient totals; a test checks they match `HypothesisAnalyzer` exactly.
   - CI: independent patient-cluster bootstraps of the two datasets, as a t-interval with the bootstrap SE (as in #41) and Welch–Satterthwaite degrees of freedom. Test: permutation of dataset labels over patients, studentized by jackknife SEs so it stays valid when the datasets differ in size and variance.

@@ -87,7 +87,7 @@ The study data is not distributed with LM-ContextProbe. The bundled example data
 
 ## Project Status
 
-LM-ContextProbe 0.2.0 is an early public release of an evaluation framework, and the first archived one. Its endpoints and tests are protocol v1 (see [`docs/methodology.md`](docs/methodology.md#protocol-version)). It has been checked by simulation ([`docs/simulation.md`](docs/simulation.md)) but not yet validated on real data.
+LM-ContextProbe 0.2.0 is an early public release of an evaluation framework, and the first archived one. Its endpoints and tests are protocol v1; unreleased changes on `main` are protocol v2 (see [`docs/methodology.md`](docs/methodology.md#protocol-version)). It has been checked by simulation ([`docs/simulation.md`](docs/simulation.md)) but not yet validated on real data.
 
 - **Tested:** both tracks run end to end on the bundled synthetic dataset, under CI.
 - **Simulated:** every endpoint test keeps its false-positive rate under planted null effects, and its power, CI coverage and sensitivity to patient clustering are reported by number of patients and items ([`docs/simulation.md`](docs/simulation.md), [#18](https://github.com/soroushdty/LM-ContextProbe/issues/18)).
@@ -224,6 +224,7 @@ All configuration files live in `configs/`.
 | `hf_token_env` | Environment variable name for the HF token |
 | `temperature`, `max_tokens`, `top_p`, `seed` | LLM generation parameters |
 | `shuffled_context_seed`, `bootstrap_seed`, `permutation_seed` | Reproducibility seeds |
+| `shuffled_context_assignment` | `per_item` (default) or `paired`: whether the shuffled context is drawn per item or is one partner per patient, as in Tracks 1 and 2 |
 | `n_bootstrap_resamples`, `n_permutations` | Statistical test parameters |
 | `output_dir`, `cache_dir`, `scores_dir`, `reports_dir` | Output paths |
 

@@ -83,7 +83,7 @@ def train_ensemble_pipeline(
    - Compute diagnostic Stage 1 test-vs-survey metrics (`test_stage1_vs_survey_metrics.csv`) using the averaged context-free per-fold predictions (transductive — explicitly logged as diagnostic).
    - Generate ROC/PR figures for both train OOF and test.
    - When Stage 2 is active, compute fold-pure and transductive Stage 2 metrics against both interview and survey labels (interview is the primary Stage 2 target; survey is diagnostic).
-   - When Stage 2 is active, run the shuffled-context control (`_leave_pair_out_context_swap`): pair the test patients (`stage2.stage2_context.pair_patients_for_context_swap`, seeded by `shuffled_context_seed`), fit one Stage 2 head per pair without either patient, and score each patient's items with its own and its partner's context vector.
+   - When Stage 2 is active, run the shuffled-context control (`_leave_pair_out_context_swap`): pair the test patients (`shared.cv.context_swap_groups`, seeded by `shuffled_context_seed`), fit one Stage 2 head per pair without either patient, and score each patient's items with its own and its partner's context vector.
    - Assemble the `arch_predictions` dict (fold-pure across architectures) for downstream statistical comparison.
 
 ### Output artifacts

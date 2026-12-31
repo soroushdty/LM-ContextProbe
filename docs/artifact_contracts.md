@@ -81,6 +81,7 @@ Track 1's `run_manifest.json` also has a `cv` object recording the cross-validat
 | `track3.scores.context_free` | `scores/<slug>/context_free_scores.csv` | yes | Columns: `patient_id`, `item_text`, + one per output dimension |
 | `track3.scores.correct_context` | `scores/<slug>/correct_context_scores.csv` | yes | Same schema |
 | `track3.scores.shuffled_context` | `scores/<slug>/shuffled_context_scores.csv` | yes | Same schema |
+| `track3.shuffled_context_map` | `shuffled_context_map.csv` | yes | Columns: `patient_id`, `item_text`, `context_patient_id` (whose context the pair got in the shuffled condition) |
 | `track3.hypothesis_summary` | `reports/<slug>/analysis_report.md` | yes | Endpoint results in markdown, under the names in `shared/endpoints.py` |
 | `track3.run_summary` | `run_manifest.json` | yes | Includes model_id, dry_run flag, n_items |
 

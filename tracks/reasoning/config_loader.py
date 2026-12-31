@@ -50,7 +50,14 @@ REQUIRED_TOP_LEVEL_KEYS: list[str] = [
 # Optional top-level keys and their defaults (applied after validation).
 OPTIONAL_TOP_LEVEL_DEFAULTS: dict[str, object] = {
     "skip_label_leakage_check": False,
+    "shuffled_context_assignment": "per_item",
 }
+
+# How each patient-item pair gets its shuffled context:
+#   per_item: another patient drawn at random for every pair (default)
+#   paired:   the patient's context-swap partner for all its items, as in
+#             Tracks 1 and 2 (shared.cv.context_swap)
+SHUFFLED_CONTEXT_ASSIGNMENTS: tuple[str, ...] = ("per_item", "paired")
 
 REQUIRED_DATA_KEYS: list[str] = [
     "dataset_path",
@@ -106,6 +113,15 @@ def validate_prompt_config(prompt_cfg: Any) -> None:
         raise ConfigError("'prompt.category_type' must be a string (use \"\" for none).")
 
 
+def validate_shuffled_context_assignment(value: Any) -> None:
+    """Check ``shuffled_context_assignment``."""
+    if value not in SHUFFLED_CONTEXT_ASSIGNMENTS:
+        raise ConfigError(
+            f"Invalid shuffled_context_assignment {value!r}. "
+            f"Must be one of: {', '.join(SHUFFLED_CONTEXT_ASSIGNMENTS)}"
+        )
+
+
 def load_config(config_path: str | Path) -> dict[str, Any]:
     """Load and validate the reasoning configuration file.
 
@@ -147,6 +163,7 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
         )
     for key, default in OPTIONAL_TOP_LEVEL_DEFAULTS.items():
         cfg.setdefault(key, default)
+    validate_shuffled_context_assignment(cfg["shuffled_context_assignment"])
 
     # --- Validate backend ----------------------------------------------------
     backend: str = cfg["backend"]
@@ -234,6 +251,7 @@ def _validate_config_dict(cfg: dict[str, Any]) -> dict[str, Any]:
         )
     for key, default in OPTIONAL_TOP_LEVEL_DEFAULTS.items():
         cfg.setdefault(key, default)
+    validate_shuffled_context_assignment(cfg["shuffled_context_assignment"])
 
     backend: str = cfg["backend"]
     if backend not in VALID_BACKENDS:

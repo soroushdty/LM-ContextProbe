@@ -38,6 +38,7 @@ import pandas as pd
 import yaml
 
 from tracks.reasoning.config_loader import (
+    OPTIONAL_TOP_LEVEL_DEFAULTS,
     REQUIRED_DATA_KEYS,
     REQUIRED_TOP_LEVEL_KEYS,
     VALID_BACKENDS,
@@ -46,10 +47,12 @@ from tracks.reasoning.config_loader import (
     load_config,
     validate_label_space_config,
     validate_prompt_config,
+    validate_shuffled_context_assignment,
 )
 from tracks.reasoning.context_builder import ContextBuilder
 from tracks.reasoning.dataset_loader import DatasetLoader
 from tracks.reasoning.endpoints import TRACK_ENDPOINTS
+from shared.cv import context_swap_groups, context_swap_partners
 from shared.evaluation.hypothesis_analyzer import HypothesisAnalyzer
 from tracks.reasoning.llm_client import LLMClient
 from tracks.reasoning.prompt_template import PromptTemplate
@@ -68,6 +71,8 @@ _CONDITIONS = ("context_free", "correct_context", "shuffled_context")
 _DEFAULT_CONFIG_PATH = "configs/reasoning_config.yaml"
 
 _DEFAULT_OUTPUT_DIR = "output/reasoning"
+
+_SHUFFLED_MAP_FILENAME = "shuffled_context_map.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +189,7 @@ def _build_shuffled_context_map(
     patient_ids: np.ndarray,
     item_texts: np.ndarray,
     seed: int,
+    assignment: str = "per_item",
 ) -> dict[tuple[str, str], str]:
     """Build a deterministic shuffled context map for all patient-item pairs.
 
@@ -197,6 +203,10 @@ def _build_shuffled_context_map(
         1-D array of item texts parallel to ``patient_ids``.
     seed:
         Integer seed for the random generator (from ``cfg["shuffled_context_seed"]``).
+    assignment:
+        ``per_item`` draws another patient for every pair. ``paired`` gives all
+        of a patient's items the context of its context-swap partner, the same
+        one Tracks 1 and 2 use with this seed (``shared.cv.context_swap``).
 
     Returns
     -------
@@ -204,6 +214,14 @@ def _build_shuffled_context_map(
         ``{(patient_id_str, item_text): shuffled_context_text}`` for every
         unique ``(patient_id, item_text)`` pair.
     """
+    partner_of: dict[str, str] = {}
+    if assignment == "paired":
+        groups = context_swap_groups([str(pid) for pid in patient_ids], seed)
+        if not groups:
+            raise ValueError("Paired shuffled contexts need at least two patients.")
+        partner_of = context_swap_partners(groups)
+    elif assignment != "per_item":
+        raise ValueError(f"Unknown shuffled context assignment: {assignment!r}")
     rng = np.random.default_rng(seed)
     shuffled_map: dict[tuple[str, str], str] = {}
 
@@ -213,14 +231,30 @@ def _build_shuffled_context_map(
         if key in seen:
             continue
         seen.add(key)
-        shuffled_text = context_builder.build_shuffled_context(
-            patient_id=pid,
-            item_text=itxt,
-            rng=rng,
-        )
+        if assignment == "paired":
+            shuffled_text = context_builder.build_context_from(pid, itxt, partner_of[key[0]])
+        else:
+            shuffled_text = context_builder.build_shuffled_context(
+                patient_id=pid,
+                item_text=itxt,
+                rng=rng,
+            )
         shuffled_map[key] = shuffled_text
 
     return shuffled_map
+
+
+def _write_shuffled_id_map(run_folder: Path, context_builder: ContextBuilder) -> Path:
+    """Write which patient's context each pair was given in the shuffled condition."""
+    path = run_folder / _SHUFFLED_MAP_FILENAME
+    pd.DataFrame(
+        [
+            (pid, item, donor)
+            for (pid, item), donor in context_builder.get_shuffled_id_map().items()
+        ],
+        columns=["patient_id", "item_text", "context_patient_id"],
+    ).to_csv(path, index=False)
+    return path
 
 
 # ---------------------------------------------------------------------------
@@ -677,6 +711,9 @@ def _validate_config_dict(cfg: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError(
             f"Missing required configuration parameter(s): {', '.join(missing_top)}"
         )
+    for key, default in OPTIONAL_TOP_LEVEL_DEFAULTS.items():
+        cfg.setdefault(key, default)
+    validate_shuffled_context_assignment(cfg["shuffled_context_assignment"])
 
     # Backend
     backend: str = cfg["backend"]
@@ -869,7 +906,9 @@ def main(argv: list[str] | None = None) -> int:
             patient_ids=paired_dataset.patient_ids,
             item_texts=paired_dataset.item_texts,
             seed=cfg["shuffled_context_seed"],
+            assignment=cfg["shuffled_context_assignment"],
         )
+        _write_shuffled_id_map(run_folder, context_builder)
     except Exception as exc:
         logging.error(f"Failed to build shuffled context map: {exc}")
         return 1
@@ -932,7 +971,11 @@ def _emit_reasoning_manifests(
         entry_command="python main.py --track reasoning",
         config_path=cfg.get("_config_path"),
         dry_run=is_dry_run,
-        extra={"model_ids": model_ids},
+        extra={
+            "model_ids": model_ids,
+            "shuffled_context_seed": cfg["shuffled_context_seed"],
+            "shuffled_context_assignment": cfg["shuffled_context_assignment"],
+        },
     )
 
     # Adapter manifest
@@ -949,6 +992,8 @@ def _emit_reasoning_manifests(
 
     # Artifact index
     role_to_path: dict[str, str] = {}
+    if (run_folder / _SHUFFLED_MAP_FILENAME).exists():
+        role_to_path["track3.shuffled_context_map"] = _SHUFFLED_MAP_FILENAME
     for model_id in model_ids:
         slug = LLMClient.model_id_slug(model_id)
         scores_dir = Path(cfg["scores_dir"]) / slug

@@ -11,20 +11,40 @@ group member's context, and cross-validation holds out whole groups
 (:func:`group_splits`). Every held-out patient's shuffled context then
 belongs to another held-out patient.
 
+Every track that pairs patients uses :func:`context_swap_groups`, so the same
+patients and seed give each patient the same shuffled context in every track.
+
 Canonical path: shared/cv/context_swap.py
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import numpy as np
 
 from shared.cv.patient_splits import CVScheme, Splits, patient_splits
 
+_WHOLE_NUMBER = re.compile(r"(\d+)(?:\.0+)?")
+
+
+def _order_key(patient: Any) -> tuple[str, str]:
+    """Sort key that does not depend on how a patient ID is stored.
+
+    Tracks hold the same ID as ``7``, ``7.0``, ``"7"`` or ``"07"``. All four
+    sort as the text ``"7"``.
+    """
+    text = str(patient)
+    number = _WHOLE_NUMBER.fullmatch(text)
+    return (str(int(number.group(1))) if number else text, text)
+
 
 def context_swap_groups(patient_ids: Any, seed: int) -> list[list[Any]]:
     """Deal patients into groups of two (one group of three if the count is odd).
+
+    The grouping depends only on the set of patients and the seed, not on row
+    order or on whether IDs are stored as numbers or text.
 
     Args:
         patient_ids: Patients to group; duplicates are ignored.
@@ -34,10 +54,10 @@ def context_swap_groups(patient_ids: Any, seed: int) -> list[list[Any]]:
         Groups of patient IDs, in shuffled order. Empty with fewer than two
         patients.
     """
-    pool = np.unique(np.asarray(patient_ids))
-    if pool.size < 2:
+    pool = sorted(np.unique(np.asarray(patient_ids)).tolist(), key=_order_key)
+    if len(pool) < 2:
         return []
-    order = np.random.default_rng(seed).permutation(pool).tolist()
+    order = [pool[i] for i in np.random.default_rng(seed).permutation(len(pool))]
     n_even = len(order) - len(order) % 2
     groups = [order[i:i + 2] for i in range(0, n_even, 2)]
     if len(order) % 2:
