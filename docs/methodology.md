@@ -75,6 +75,18 @@ Each track is a functional analogue of one way a physician could reach a context
 
 **Track 3** (`tracks/reasoning/`) prompts an LLM under all three conditions with deterministic prompts (default `temperature: 0`) and parses a JSON object of per-category scores. Responses are cached per model, condition, patient and item. There is no training.
 
+### One model in all three tracks
+
+The tracks' default models differ, so a difference between tracks mixes the model with how it is used. `scripts/make_backbone_configs.py` removes the first part ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): it writes one config per track from a single file (`configs/backbone_config.yaml`).
+
+Matched: the model, its revision and number format; the dataset, classes and item texts (Track 1's item standardization is turned off); the context partner of each patient (`shuffled_context_assignment: paired` in Track 3); the number of tokens Tracks 1 and 2 read; seeds and resample counts. Pin `revision` to a commit, because a branch can move between runs.
+
+Not matched, because it is part of how each track uses the model:
+
+- Track 1 embeds the item and the context separately and combines them in a trained head. Tracks 2 and 3 read them together.
+- Tracks 1 and 2 learn from labelled cases. Track 3 sees none, but its prompt describes the classes.
+- Track 3's prompt is never cut. Tracks 1 and 2 cut inputs at `max_length`; `--check-model` reports whether any input is long enough.
+
 ## Endpoints
 
 Endpoints are named once, in `shared/endpoints.py`, and every track writes its results under those names. Each track declares which endpoints it computes (`tracks/reasoning/endpoints.py`, `tracks/representation/statistical/endpoints.py`). The statistic and test can differ between tracks; the tables below give each track's.

@@ -1,0 +1,55 @@
+# One model in all three tracks: used frozen (Track 1), fine-tuned (Track 2) and
+# prompted (Track 3), on the same data (#12).
+#
+#   python scripts/make_backbone_configs.py --config configs/backbone_config.yaml --check-model
+#
+# writes a config per track to {output_dir}/configs/ and prints the commands
+# that run them. Everything not set here comes from the tracks' own files in
+# this folder. Paths are relative to the working directory.
+
+# A decoder LLM with a chat template: Track 3 prompts it. Hugging Face ID or
+# local path.
+model: Qwen/Qwen2.5-7B-Instruct
+# Branch, tag or commit. Pin a commit: a branch can move between two runs.
+revision: main
+torch_dtype: bfloat16          # float32 | bfloat16 | float16
+# Tokens Tracks 1 and 2 read of an input; the rest is cut from the end. Track 3
+# never cuts its prompt, so set this high enough for the longest patient
+# context. --check-model tells you if it is not.
+max_length: 4096
+
+output_dir: output/same_model
+
+# Seeds and resamples, the same in every track.
+global_seed: 42                # training and generation
+shuffled_context_seed: 123     # which patient's context is swapped in
+n_bootstrap_resamples: 1000
+n_permutations: 10000
+
+data:
+  dataset_path: examples/synthetic/dataset.xlsx
+  patient_summaries_path: examples/synthetic/patient_summaries.json
+  train_sheet: train
+  test_sheet: test
+  interview_sheet: interview
+  patient_col: Patient
+  physician_col: Physician
+  item_col: Item
+  classes:
+    - Behavioral health
+    - Diagnoses
+    - Disabilities
+    - Infectious diseases
+    - Genetics
+    - Medications
+    - Sexual and reproductive health
+    - Social determinants of health
+    - Violence
+    - Other
+
+# Settings of one track, by the names in its own config file. Settings that
+# have to match between tracks cannot be changed here.
+overrides:
+  representation: {}           # main_config.yaml and training_config.yaml, e.g. {pooling: mean}
+  adaptation: {}               # adaptation_config.yaml, e.g. {scorer: {epochs: 5}}
+  reasoning: {}                # reasoning_config.yaml, e.g. {local_batch_size: 2}

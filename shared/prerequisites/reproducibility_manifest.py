@@ -45,6 +45,13 @@ def _infer_project_dir(config_path: Path) -> Path:
     return config_path.parent
 
 
+def _relative_or_absolute(path: Path, project_dir: Path) -> str:
+    try:
+        return str(path.relative_to(project_dir))
+    except ValueError:
+        return str(path)
+
+
 def _package_versions(requirements_path: Path) -> dict[str, dict[str, str | None]]:
     versions: dict[str, dict[str, str | None]] = {}
     for raw in requirements_path.read_text(encoding="utf-8").splitlines():
@@ -126,14 +133,14 @@ def write_reproducibility_manifest(
         "python_version": platform.python_version(),
         "python_executable": sys.executable,
         "platform": platform.platform(),
-        "git_commit": _git_commit(project_dir),
+        "git_commit": _git_commit(project_dir) or _git_commit(requirements_path.parent),
         "config": {
             "path": str(config_path.relative_to(project_dir)),
             "sha256": _sha256_file(config_path),
             "resolved_hash": _sha256_text(config_text),
         },
         "requirements": {
-            "path": str(requirements_path.relative_to(project_dir)),
+            "path": _relative_or_absolute(requirements_path, project_dir),
             "sha256": _sha256_file(requirements_path),
             "installed_versions": _package_versions(requirements_path),
         },

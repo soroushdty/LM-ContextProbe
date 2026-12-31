@@ -193,6 +193,16 @@ track.run(config)
 
 See [`docs/architecture.md`](docs/architecture.md) for the adapter/strategy protocols and [`docs/adapters.md`](docs/adapters.md) for writing a new dataset adapter.
 
+### One model in all three tracks
+
+To compare what a model knows (Track 1), learns from cases (Track 2) and reasons out (Track 3), run the same model in each. Name it once in `configs/backbone_config.yaml`:
+
+```bash
+python scripts/make_backbone_configs.py --config configs/backbone_config.yaml --check-model
+```
+
+This writes a matching config per track to `output/same_model/configs/` and prints the commands that run them. The model must be a decoder LLM with a chat template. Tracks 2 and 3 need `pip install 'lm-contextprobe[adaptation]'`. See [`docs/methodology.md`](docs/methodology.md#one-model-in-all-three-tracks) for what is matched and what still differs.
+
 ### Notebook
 
 For Google Colab, Jupyter, or HPC: open `main_notebook.ipynb`.
@@ -225,6 +235,7 @@ All configuration files live in `configs/`.
 | `temperature`, `max_tokens`, `top_p`, `seed` | LLM generation parameters |
 | `shuffled_context_seed`, `bootstrap_seed`, `permutation_seed` | Reproducibility seeds |
 | `shuffled_context_assignment` | `per_item` (default) or `paired`: whether the shuffled context is drawn per item or is one partner per patient, as in Tracks 1 and 2 |
+| `model_revision` | Branch, tag or commit of the model (one model in `model_ids`, `local_transformers`) |
 | `n_bootstrap_resamples`, `n_permutations` | Statistical test parameters |
 | `output_dir`, `cache_dir`, `scores_dir`, `reports_dir` | Output paths |
 
@@ -245,7 +256,7 @@ Planned work is tracked in [GitHub issues](https://github.com/soroushdty/LM-Cont
 - **Context perturbation suite**: field-level ablation, irrelevant-context insertion, field reordering, and item paraphrasing for the reasoning track, to test whether context shifts come from clinically relevant content.
 - **TRIPOD-LLM report**: an auto-filled TRIPOD-LLM checklist per run, with links to the supporting artifacts and explicit TODOs for author-only items.
 - **Multi-agent reference emulation**: blind LLM rater pairs with consensus and adjudication, mirroring the paired-physician reference design (aligned with the EviTrace multi-agent roadmap).
-- **Same-model comparison across tracks** ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): one model family run frozen, fine-tuned, and prompted, so differences between tracks reflect the mechanism rather than the model.
+- **Same-model comparison across tracks** ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): a report with the endpoints of one model run frozen, fine-tuned, and prompted, side by side with paired differences. Running the three tracks on one model is [already possible](#one-model-in-all-three-tracks).
 - **Distribution-shift results** ([#6](https://github.com/soroushdty/LM-ContextProbe/issues/6)): `scripts/compare_datasets.py` compares a model's endpoints between two datasets and is validated in simulation; it awaits a second dataset in the paired-context format.
 - **Other inputs and backends**: FHIR/OMOP ingestion, confidence-weighted or adjudicated reference aggregation, and hosted-API LLM backends.
 

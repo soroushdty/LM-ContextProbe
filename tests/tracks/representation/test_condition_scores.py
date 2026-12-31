@@ -148,6 +148,30 @@ def test_preprocessing_keeps_every_source_text(tmp_path):
     assert by_item[("2", "MRI Brain")] == ("MRI Brain",)
 
 
+def test_items_with_capitals_load_without_a_mapping(example_cfg, monkeypatch, tmp_path):
+    """The embedding map is keyed by the text as embedded, not lowercased."""
+    import shared.embeddings.compute_embeddings as ce
+    from adapters.paired_context.representation_adapter import (
+        PairedContextRepresentationAdapter,
+    )
+
+    batch_sizes = []
+
+    def embed(model_id, data, *, schema, batch_size=32, cfg=None):
+        batch_sizes.append(batch_size)
+        texts = data.dropna().astype(str).str.strip().unique()
+        return {text: np.full(3, i, dtype=np.float32) for i, text in enumerate(texts)}
+
+    monkeypatch.setattr(ce, "compute_embeddings", embed)
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}")
+    example_cfg.update(DIR_JSON_MAP=str(empty), embedding_batch_size=4)
+    ds = PairedContextRepresentationAdapter().load_representation_dataset(example_cfg)
+    assert any(item != item.lower() for item in ds.item_strings_test)
+    assert [(item,) for item in ds.item_strings_test] == list(ds.item_source_texts_test)
+    assert batch_sizes == [4]
+
+
 def test_run_files_line_up_with_track3_and_reproduce_context_specificity(example_cfg):
     from adapters.paired_context.representation_adapter import (
         PairedContextRepresentationAdapter,

@@ -8,6 +8,9 @@ model_ids:
   - "wanglab/ClinicalCamel-70B"
   - "microsoft/MediPhi"
   - "openlm-research/open_llama_13b"
+# Branch, tag or commit of the model (one model in model_ids; not with the
+# huggingface backend). null: the repository's default branch.
+model_revision: null
 local_device_map: "auto"       # or "cuda:0"
 local_torch_dtype: "bfloat16"  # bfloat16 | float16 | float32
 local_batch_size: 8            # items per GPU forward pass; reduce if OOM
