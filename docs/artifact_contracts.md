@@ -65,12 +65,17 @@ The `adapter_manifest.json` provides reproducibility metadata about the adapter:
 
 | Canonical role | Expected path | Required | Contents |
 |---------------|---------------|----------|----------|
-| `track1.predictions.context_free` | `predictions/context_free_*.npy` or CSV | yes | (n_test, n_output_dim) float array |
-| `track1.predictions.correct_context` | `predictions/correct_context_*.npy` or CSV | if Stage 2 enabled | (n_test, n_output_dim) float array |
+| `track1.scores.context_free` | `scores/context_free_scores.csv` | if Stage 2 ran and at least two test patients have a context record | Same schema as Track 3's score files |
+| `track1.scores.correct_context` | `scores/correct_context_scores.csv` | as above | Same schema |
+| `track1.scores.shuffled_context` | `scores/shuffled_context_scores.csv` | as above | Same schema, plus `context_patient_id` |
+| `track1.predictions.context_free` | `predictions/context_free_*.npy` or CSV | if produced (the built-in strategy does not) | (n_test, n_output_dim) float array |
+| `track1.predictions.correct_context` | `predictions/correct_context_*.npy` or CSV | if produced (the built-in strategy does not) | (n_test, n_output_dim) float array |
 | `track1.metrics.per_dimension` | `metrics/per_class_metrics.csv` or equivalent | yes | Columns: `output_dimension`, `metric_name`, `value` |
 | `track1.run_summary` | `run_summary.json` | yes | Top-level metrics, thresholds |
 | `track1.bundle` | `model/ensemble_bundle.joblib` | if produced | Serialized model ensemble |
 | `track1.checkpoints` | `model/checkpoints/` | if produced | Per-fold training checkpoints |
+
+Track 1's score files hold the predictions `context_specificity` is computed from: fold-pure Stage 1 scores without context, and the leave-pair-out heads' scores with the patient's own and the partner's context. The correct-context scores are therefore not the fold-pure Stage 2 predictions behind Track 1's other endpoints. `item_text` is the workbook's text, not the standardized one, so rows match those of Tracks 2 and 3. If several items of a patient were standardized to one, each has a row with the same scores, provided their ratings agree; if the ratings differ, preprocessing drops the items with a warning, and the files have no row for them. Rows without a prediction have empty scores.
 
 Track 1's `run_manifest.json` also has a `cv` object recording the cross-validation splits: the `outer` and `inner` schemes (`scheme`, `n_splits`, `seed`), `n_outer_folds`, and per outer fold its `held_out_patient_ids`, `n_train`, `n_val`, and `inner_held_out_patient_ids` (the patients each Stage 1 inner fold holds out). `model/fold_manifest.json` lists each fold's `held_out_patient_ids` and `val_ix`, and maps every patient to the fold that held it out (`patient_to_fold`); `held_out_patient_id` is that fold's single patient under leave-one-patient-out and `null` when a fold holds out several.
 

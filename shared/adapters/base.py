@@ -163,6 +163,9 @@ class RepresentationDataset:
         Item text strings parallel to X_train.
     item_strings_test : np.ndarray | None
         Item text strings parallel to X_test.
+    item_source_texts_test : np.ndarray | None
+        Parallel to X_test: for each row, a tuple of the item texts it had in
+        the source data, before standardization (usually one).
     Y_test_context_free : np.ndarray | None
         Reference context-free labels for test data.
     Y_test_correct_context : np.ndarray | None
@@ -195,6 +198,7 @@ class RepresentationDataset:
     # Optional
     item_strings_train: np.ndarray | None = None
     item_strings_test: np.ndarray | None = None
+    item_source_texts_test: np.ndarray | None = None
     Y_test_context_free: np.ndarray | None = None
     Y_test_correct_context: np.ndarray | None = None
     unresolved_mask_train: np.ndarray | None = None
