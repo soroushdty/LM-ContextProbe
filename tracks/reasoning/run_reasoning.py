@@ -452,9 +452,11 @@ def _run_model(
     # Collecting all pending work upfront allows batching across pairs and
     # conditions instead of issuing one GPU call per item. A cached response
     # made with a different prompt (for example after changing the label
-    # space or the prompt settings) is stale and is run again.
+    # space or the prompt settings) is stale and is run again, and so is a dry
+    # run's mock response when this run calls a model.
     pending: list[dict[str, str]] = []
     n_stale = 0
+    n_mock = 0
     for pid, itxt in zip(patient_ids, item_texts):
         pid_str = str(pid)
         itxt_str = str(itxt)
@@ -469,9 +471,12 @@ def _run_model(
                 prompt = template.build_shuffled_context_prompt(itxt_str, shuffled_ctx)
             cached = cache.get(model_id, condition, pid_str, itxt_str)
             if cached is not None and cached.error is None:
-                if cached.prompt_hash == PromptTemplate.get_prompt_hash(prompt):
+                if cached.backend == "dry_run" and cfg["backend"] != "dry_run":
+                    n_mock += 1
+                elif cached.prompt_hash == PromptTemplate.get_prompt_hash(prompt):
                     continue
-                n_stale += 1
+                else:
+                    n_stale += 1
             pending.append({
                 "prompt": prompt,
                 "model_id": model_id,
@@ -483,6 +488,11 @@ def _run_model(
     if n_stale:
         logging.warning(
             f"  {n_stale} cached response(s) were made with a different prompt "
+            "and will be run again."
+        )
+    if n_mock:
+        logging.warning(
+            f"  {n_mock} cached response(s) are mock answers from a dry run "
             "and will be run again."
         )
     n_pending = len(pending)
@@ -860,6 +870,10 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         logging.error(f"Configuration validation failed: {exc}")
         return 1
+
+    # A dry run keeps its mock responses apart from the real ones.
+    if cfg["backend"] == "dry_run":
+        cfg["cache_dir"] = str(Path(cfg["cache_dir"]) / "dry_run")
 
     # Override scores_dir and reports_dir to live inside the timestamped run folder.
     # Cache stays at its configured global location for cross-run resumability.

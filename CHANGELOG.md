@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: a Track 3 run after a dry run could report the dry run's mock answers.** Both used the same cache folder, so with the same config, model and prompts, a real run found every answer cached and never called the model. Present in 0.2.0. Dry runs now use `cache_dir/dry_run`, and mock answers already in a cache are run again. If you ran Track 3 after a dry run with the same `cache_dir`, check for `"backend": "dry_run"` in the cached files.
+
 - **Track 1 writes its scores in the format of Tracks 2 and 3** (#12). `scores/{context_free,correct_context,shuffled_context}_scores.csv` hold the predictions `context_specificity` is computed from: fold-pure Stage 1 scores without context, and the leave-pair-out heads' scores with the patient's own and the partner's context. Before, the shuffled-context scores were used and then discarded.
   - Track 1 standardizes item texts before scoring them, so its rows did not match those of the other tracks by text. The files give the texts of the workbook. Preprocessing now keeps them (`item_source_texts`), and `RepresentationDataset` has an optional `item_source_texts_test`.
   - `scripts/compare_datasets.py` can read a Track 1 run.
