@@ -67,9 +67,12 @@ category tends to move in the others, as real items do.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 import numpy as np
+
+from shared.cv import context_swap_groups, context_swap_partners
 
 SCENARIOS = ("unrelated", "aligned", "nonspecific", "partial", "attenuated", "attenuated_nonspecific")
 _ATTENUATED = ("attenuated", "attenuated_nonspecific")
@@ -149,14 +152,12 @@ def _round(scores: np.ndarray, step: float | None) -> np.ndarray:
     return np.clip(np.round(scores / step) * step, 0.0, 1.0)
 
 
-def simulate_study(design: SimulationDesign, rng: np.random.Generator) -> SimulatedStudy:
-    """Draw one dataset from ``design``."""
-    d = design
+def _reference(d: SimulationDesign, rng: np.random.Generator) -> dict[str, np.ndarray]:
+    """The patients, the shifts their contexts imply, and the observers' labels."""
     P, C = d.n_patients, d.n_categories
     pids = np.repeat(np.arange(P), d.items_per_patient)
     n = pids.size
 
-    # Reference shift components.
     mu = np.random.default_rng(d.category_seed).normal(d.shift_mean, d.shift_category_sd, size=C)
     b = rng.normal(0.0, d.patient_sd, size=(P, C))
     # Drawn only when used, so that every other design keeps its random stream.
@@ -172,16 +173,28 @@ def simulate_study(design: SimulationDesign, rng: np.random.Generator) -> Simula
 
     ref_cf = _labels(a)
     ref_cc = _labels(a + s)
+    return {"pids": pids, "mu": mu, "b": b, "h": h, "a": a, "s": s, "ref_cf": ref_cf, "ref_cc": ref_cc}
 
-    # Shuffled context: another patient, drawn per row.
-    offsets = rng.integers(1, P, size=n)
-    donors = (pids + offsets) % P
 
-    # The shift each context implies for the row.
-    implied_correct = s
-    implied_shuffled = mu + b[donors] + h + rng.normal(0.0, d.interaction_sd, size=(n, C))
+def _implied_shuffled(
+    d: SimulationDesign, ref: dict[str, np.ndarray], donors: np.ndarray, rng: np.random.Generator
+) -> np.ndarray:
+    """The shift another patient's context implies for each row."""
+    noise = rng.normal(0.0, d.interaction_sd, size=ref["h"].shape)
+    return ref["mu"] + ref["b"][donors] + ref["h"] + noise
 
-    m = rng.normal(0.0, d.model_patient_sd, size=(P, C))  # model's own patient effect
+
+def _candidate(
+    d: SimulationDesign,
+    ref: dict[str, np.ndarray],
+    donors: np.ndarray,
+    implied_shuffled: np.ndarray,
+    rng: np.random.Generator,
+) -> SimulatedStudy:
+    """One candidate model's scores for the reference data."""
+    C, pids = d.n_categories, ref["pids"]
+    n = pids.size
+    m = rng.normal(0.0, d.model_patient_sd, size=(d.n_patients, C))  # model's own patient effect
     sign = np.ones(C)
     if d.scenario == "partial":
         sign[C // 2:] = -1.0
@@ -191,27 +204,71 @@ def simulate_study(design: SimulationDesign, rng: np.random.Generator) -> Simula
         if d.row_sd > 0:
             base = base + rng.normal(0.0, d.row_sd, size=(n, 1))
         if d.scenario == "attenuated_nonspecific":
-            base = base + d.shared_direction * (mu + h)
+            base = base + d.shared_direction * (ref["mu"] + ref["h"])
         if d.scenario in _ATTENUATED and shuffled:
             return (1.0 - d.effect) * base
         if d.scenario in ("aligned", "partial"):
             return base + d.effect * sign * implied
         if d.scenario == "nonspecific":
-            return base + d.effect * (mu + h)
+            return base + d.effect * (ref["mu"] + ref["h"])
         return base
 
-    model_cf_logit = a + rng.normal(0.0, d.model_cf_sd, size=(n, C))
-    cf = _round(_sigmoid(model_cf_logit), d.score_round)
-    cc = _round(_sigmoid(model_cf_logit + _model_shift(pids, implied_correct)), d.score_round)
-    sh = _round(_sigmoid(model_cf_logit + _model_shift(donors, implied_shuffled, shuffled=True)), d.score_round)
+    logit = ref["a"] + rng.normal(0.0, d.model_cf_sd, size=(n, C))
+    cf = _round(_sigmoid(logit), d.score_round)
+    cc = _round(_sigmoid(logit + _model_shift(pids, ref["s"])), d.score_round)
+    sh = _round(_sigmoid(logit + _model_shift(donors, implied_shuffled, shuffled=True)), d.score_round)
 
     return SimulatedStudy(
         patient_ids=pids,
         category_names=[f"c{i}" for i in range(C)],
-        reference_context_free=ref_cf,
-        reference_correct_context=ref_cc,
+        reference_context_free=ref["ref_cf"],
+        reference_correct_context=ref["ref_cc"],
         context_free_scores=cf,
         correct_context_scores=cc,
         shuffled_context_scores=sh,
         shuffled_patient_ids=donors,
     )
+
+
+def simulate_study(design: SimulationDesign, rng: np.random.Generator) -> SimulatedStudy:
+    """Draw one dataset from ``design``."""
+    ref = _reference(design, rng)
+    # Shuffled context: another patient, drawn per row.
+    offsets = rng.integers(1, design.n_patients, size=ref["pids"].size)
+    donors = (ref["pids"] + offsets) % design.n_patients
+    return _candidate(design, ref, donors, _implied_shuffled(design, ref, donors, rng), rng)
+
+
+# What a design says about the candidate model; the rest describes the dataset.
+_MODEL_FIELDS = frozenset({
+    "scenario", "effect", "model_cf_sd", "model_patient_sd", "model_noise_sd", "score_round",
+    "shared_direction",
+})
+
+
+def simulate_candidates(
+    designs: Sequence[SimulationDesign], rng: np.random.Generator
+) -> list[SimulatedStudy]:
+    """Several candidate models scoring one dataset, one study per design (#12).
+
+    The studies share patients, items, reference labels and shuffled contexts.
+    As when tracks are compared, a patient's shuffled context is its
+    context-swap partner's for all its items. The models' own effects and noise
+    are independent.
+
+    Raises:
+        ValueError: If the designs differ in anything but the model.
+    """
+    first = designs[0].to_dict()
+    for design in designs[1:]:
+        differing = [
+            k for k, v in design.to_dict().items() if k not in _MODEL_FIELDS and v != first[k]
+        ]
+        if differing:
+            raise ValueError(f"The designs describe different datasets: {', '.join(differing)}.")
+    ref = _reference(designs[0], rng)
+    groups = context_swap_groups(range(designs[0].n_patients), int(rng.integers(2**31)))
+    partner_of = context_swap_partners(groups)
+    donors = np.array([partner_of[int(p)] for p in ref["pids"]])
+    implied = _implied_shuffled(designs[0], ref, donors, rng)
+    return [_candidate(design, ref, donors, implied, rng) for design in designs]

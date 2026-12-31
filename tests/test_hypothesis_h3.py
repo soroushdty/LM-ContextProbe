@@ -150,3 +150,15 @@ class TestComputeH3:
         _, corr = compute_h3(cells, "m", CATS, n_permutations=100, seed=0)
         r = corr.iloc[0]
         assert abs(r["pearson_correct_minus_shuffled"] - (r["pearson_correct"] - r["pearson_shuffled"])) < 1e-9
+
+
+def test_undefined_correlation_has_no_p_value():
+    """NaN >= NaN is false, so an undefined r used to get p = 0."""
+    import warnings
+
+    from shared.evaluation.hypothesis_analyzer import permutation_test_h3
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        p = permutation_test_h3(np.arange(5.0), np.zeros(5), 20, np.random.default_rng(0))
+    assert np.isnan(p)

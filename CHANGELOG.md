@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Compare the tracks side by side** (#12). `scripts/compare_runs.py --same-model output/same_model` reports the endpoints of one model's Track 1, 2 and 3 runs next to each other, with paired differences, CIs and p-values on the rows all of them scored. It can also compare any runs on one dataset (`--run LABEL=FOLDER`), and says when runs differ in model, revision, protocol version or context partners. Dry runs are refused.
+  - The paired test (`shared/evaluation/run_comparison.py`) is a studentized swap test, checked by simulation at 6–40 patients (`scripts/simulate_run_comparison.py`, `docs/simulation.md`).
+  - `shared.simulation.simulate_candidates` simulates several models on one dataset. Existing simulations draw the same data as before.
+- **Fixed: `class_correspondence` reported p = 0 when its correlation is undefined** (a model whose scores change equally in every class, for example not at all). The p-value is now NaN, like the correlation. Part of protocol v2.
 - **One model in all three tracks from one file** (#12). `configs/backbone_config.yaml` names the model, its revision and the dataset once, and `scripts/make_backbone_configs.py` writes a matching config for each track. The model, revision, number format, input length, dataset, item texts, seeds and context partners match; overrides that would break this are refused. `--check-model` checks from the model's config and tokenizer that every track can use it and that no input is cut.
   - Track 3 gains `model_revision` for the `local_transformers` backend. Each pinned revision has its own cache folder.
   - Track 1 gains `embedding_batch_size`. Before, items were embedded in batches of the training `batch_size` (2048), too many for a large decoder.

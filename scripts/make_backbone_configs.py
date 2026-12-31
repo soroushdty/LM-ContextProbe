@@ -359,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Wrote {configs_dir}. Run the tracks from the repository root:")
     for track, name in zip(TRACKS, ("main", "adaptation", "reasoning")):
         print(f"  python main.py --track {track} -- --config {configs_dir / f'{name}_config.yaml'}")
+    print("Then compare them:")
+    print(f"  python scripts/compare_runs.py --same-model {cfg['output_dir']}")
     return 0
 
 

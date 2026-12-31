@@ -90,6 +90,15 @@ Track 1's `run_manifest.json` also has a `cv` object recording the cross-validat
 | `track3.hypothesis_summary` | `reports/<slug>/analysis_report.md` | yes | Endpoint results in markdown, under the names in `shared/endpoints.py` |
 | `track3.run_summary` | `run_manifest.json` | yes | Includes model_id, dry_run flag, n_items |
 
+## Run Comparison (`scripts/compare_runs.py`)
+
+| File | Contents |
+|------|----------|
+| `report.md` | The comparison as tables, with the runs, what differs in their setup, and how to read it |
+| `endpoints.csv` | One row per `endpoint` and `run`: `estimate`, `ci_lower`, `ci_upper`, `p_value` (one-sided, the run's own test) |
+| `differences.csv` | One row per `endpoint` and pair of runs `a`, `b`: `difference` (b − a), `ci_lower`, `ci_upper`, `p_value` (two-sided), `p_holm` |
+| `run_comparison.json` | All of the above, with each run's folder, model, revision and number of scored rows |
+
 ## Column Constraints
 
 Score CSVs and metric files MUST:
