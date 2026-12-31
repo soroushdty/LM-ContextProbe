@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Track 1 writes its scores in the format of Tracks 2 and 3** (#12). `scores/{context_free,correct_context,shuffled_context}_scores.csv` hold the predictions `context_specificity` is computed from: fold-pure Stage 1 scores without context, and the leave-pair-out heads' scores with the patient's own and the partner's context. Before, the shuffled-context scores were used and then discarded.
+  - Track 1 standardizes item texts before scoring them, so its rows did not match those of the other tracks by text. The files give the texts of the workbook. Preprocessing now keeps them (`item_source_texts`), and `RepresentationDataset` has an optional `item_source_texts_test`.
+  - `scripts/compare_datasets.py` can read a Track 1 run.
+  - The artifact contract listed `track1.predictions.*` files as required, but the built-in strategy never wrote them. It now says so.
+  - No reported value changes.
+
 - **The same shuffled context in every track** (#12). Comparing tracks needs each patient to get the same wrong patient's context in all of them, and they did not. Tracks 1 and 2 paired patients with separate functions that ordered IDs differently (as numbers and as text), so the same seed gave different pairs whenever IDs differ in length (for example 1 to 10). Track 3 draws another patient for every item.
   - Tracks 1 and 2 now both use `shared.cv.context_swap_groups`, which gives the same pairs whether IDs are stored as numbers or text (`7`, `7.0`, `"7"`, `"07"`). Track 1's own function, `pair_patients_for_context_swap`, is gone.
   - Track 3 gains `shuffled_context_assignment`: `per_item` (default, unchanged) or `paired`, which gives a patient's items the partner's context that Tracks 1 and 2 use.

@@ -2,8 +2,9 @@
 
 Wraps the existing LOPO-CV ensemble training pipeline as a TrainingStrategy
 implementation. Delegates all training logic to ``train_ensemble_pipeline()``,
-builds the Stage 2 context vectors it needs, and runs the statistical analysis
-over its predictions when ``statistical_analysis.enabled`` is set.
+builds the Stage 2 context vectors it needs, writes the scores of the three
+conditions, and runs the statistical analysis over its predictions when
+``statistical_analysis.enabled`` is set.
 
 Canonical path: tracks/representation/strategies/existing_ensemble.py
 """
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from tracks.representation.condition_scores import write_condition_scores
 
 from .base import RepresentationDataset
 
@@ -98,6 +101,9 @@ class ExistingEnsembleTrainingStrategy:
             Y_test_survey=dataset.Y_test_context_free,
             context_vectors=context_vectors,
         )
+
+        run_dir = Path(config.get("DIR_MODEL", "output/model")).parent
+        write_condition_scores(run_dir / "scores", dataset, result, model_id=config["llm"])
 
         stat_cfg = config.get("statistical_analysis", {}) or {}
         if stat_cfg.get("enabled", False):

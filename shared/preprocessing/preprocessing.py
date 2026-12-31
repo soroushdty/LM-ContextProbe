@@ -49,6 +49,22 @@ class PreprocessingResult:
     item_resolved_by_json: dict = field(default_factory=dict)
 
 
+def _source_item_texts(
+    raw: pd.DataFrame, standardized: pd.DataFrame, key_cols: list[str], item_col: str
+) -> dict[tuple, tuple[str, ...]]:
+    """Map each standardized row key to the item texts it had in the sheet.
+
+    Rows of both frames correspond by position. Several texts share a key when
+    standardization maps them to the same item.
+    """
+    texts: dict[tuple, dict[str, None]] = {}
+    keys = standardized[key_cols].itertuples(index=False, name=None)
+    for key, text in zip(keys, raw[item_col]):
+        if not pd.isna(text):
+            texts.setdefault(key, {})[str(text)] = None
+    return {key: tuple(found) for key, found in texts.items()}
+
+
 def preprocessing(
     cfg: dict,
     sheet_names: Iterable[str] | None = None,
@@ -69,6 +85,8 @@ def preprocessing(
         ``_interview`` suffix.
       * ``item_json_resolved`` (bool): True when the row's item was mapped by
         JSON; False when unresolved (candidates for later fuzzy fallback).
+      * ``item_source_texts`` (tuple of str): the item texts the row had in the
+        sheet before standardization.
 
     Fuzzy fallback is NOT performed here.  It is a separate train-only runtime
     stage that must run after CV fold construction to avoid leaking held-out
@@ -440,6 +458,21 @@ def preprocessing(
             "final_splits":          final_splits,
             "metadata":              metadata,
         }
+
+    # Added after the summary snapshots, which do not use it.
+    key_cols = [col for col in (patient_col, item_col) if col]
+    source_texts = {
+        "train": _source_item_texts(
+            dfs[train_sheet_name], standardized_train, key_cols, item_col
+        ),
+        "test": _source_item_texts(dfs[test_sheet_name], standardized_test, key_cols, item_col),
+    }
+    final_df["item_source_texts"] = [
+        source_texts[split].get(key, ())
+        for split, key in zip(
+            final_df["split"], final_df[key_cols].itertuples(index=False, name=None)
+        )
+    ]
 
     return PreprocessingResult(
         df                  = final_df,

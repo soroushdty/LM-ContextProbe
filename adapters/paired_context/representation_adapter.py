@@ -174,6 +174,7 @@ class PairedContextRepresentationAdapter:
             output_dimensions=output_dimensions,
             item_strings_train=train_df[item_col].to_numpy(),
             item_strings_test=test_df[item_col].to_numpy(),
+            item_source_texts_test=test_df["item_source_texts"].to_numpy(),
             Y_test_context_free=Y_test_context_free,
             Y_test_correct_context=Y_test_correct_context,
             unresolved_mask_train=(~train_df["item_json_resolved"]).to_numpy(),

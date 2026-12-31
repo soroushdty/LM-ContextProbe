@@ -22,6 +22,12 @@ from .strategies.base import (
 
 logger = logging.getLogger(__name__)
 
+# Scores in the format of Tracks 2 and 3, when the strategy writes them.
+_SCORE_FILES = {
+    str(Path("scores") / f"{cond}_scores.csv"): f"track1.scores.{cond}"
+    for cond in ("context_free", "correct_context", "shuffled_context")
+}
+
 
 class RepresentationTrack:
     """Orchestrates Track 1: adapter -> strategy -> artifact writers.
@@ -142,7 +148,9 @@ class RepresentationTrack:
             if candidate.is_file():
                 rel = str(candidate.relative_to(output_dir))
                 name_lower = candidate.name.lower()
-                if "context_free" in name_lower and "pred" in name_lower:
+                if rel in _SCORE_FILES:
+                    role_to_path[_SCORE_FILES[rel]] = rel
+                elif "context_free" in name_lower and "pred" in name_lower:
                     role_to_path["track1.predictions.context_free"] = rel
                 elif "correct_context" in name_lower and "pred" in name_lower:
                     role_to_path["track1.predictions.correct_context"] = rel

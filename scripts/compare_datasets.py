@@ -9,8 +9,8 @@ columns, classes) and a folder with a run's three score files::
     {scores}/correct_context_scores.csv
     {scores}/shuffled_context_scores.csv
 
-That is ``scores/<model_slug>/`` of a Track 3 run, or ``scores/`` of a Track 2
-run. Score rows are matched to the dataset's paired rows by
+That is ``scores/<model_slug>/`` of a Track 3 run, or ``scores/`` of a Track 1
+or Track 2 run. Score rows are matched to the dataset's paired rows by
 (``patient_id``, ``item_text``); unmatched rows are NaN and left out as in
 Track 3.
 

@@ -65,6 +65,8 @@ The CLI builds a dataset adapter and a training strategy from config and runs th
         - builds Stage 2 context vectors from the context records
         - train_ensemble_pipeline(): nested patient-grouped CV training
           (shared.cv; LOPO by default), calibration, Stage 2 fusion
+        - write_condition_scores(): the scores of the three conditions, in
+          the format of Tracks 2 and 3
         - run_statistical_analysis(): directional_alignment, brier_improvement, ICC, ablation, and calibration
           outputs (when statistical_analysis.enabled)
    c. Each writer.write(result, output_dir) → persists artifacts
