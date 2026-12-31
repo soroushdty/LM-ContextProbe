@@ -1,0 +1,436 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[letterpaper,margin=1.05in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,array,tabularx,caption,enumitem,xcolor,float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks,allcolors=blue!55!black]{hyperref}
+\usepackage[nameinlink]{cleveref}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=3pt}
+\newcommand{\tool}{\textsc{LM-ContextProbe}}
+\newcommand{\dref}{\Delta^{\mathrm{ref}}}
+\newcommand{\dcor}{\Delta^{\mathrm{own}}}
+\newcommand{\dshu}{\Delta^{\mathrm{shuf}}}
+\newcommand{\sgn}{\operatorname{sign}}
+\newcommand{\mean}{\operatorname{mean}}
+\makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother % plain \input breaks before \bottomrule
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\hypersetup{pdftitle={LM-ContextProbe: Testing Whether Language Models Shift Their Judgments with Patient Context the Way Physicians Do},pdfauthor={Soroush Dianaty}}
+
+\title{\tool{}: Testing Whether Language Models Shift Their Judgments with Patient Context the Way Physicians Do}
+% AUTHOR: add affiliation and contact address before submission.
+\author{Soroush Dianaty\\[2pt]\small ORCID: \href{https://orcid.org/0000-0001-5674-8999}{0000-0001-5674-8999}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Physicians may judge a record item differently once they see the patient's chart. It is hard to tell whether a language model does so for the right reasons: its scores can move, and even become more accurate, without using anything specific to that patient. We present \tool{}, an open-source framework that tests this directly. Observers and models judge each item without and with patient context, and models also judge it with another patient's context. Five endpoints ask whether the right context moves the model more than a mismatched one, whether the model moves in the observers' direction and in the same categories, whether that agreement depends on the right patient's context, and whether context improves the Brier score. Inference is clustered by patient. In 50{,}800 simulated studies with planted effects, false-positive rates of the protocol's tests were near or below the nominal 5\% (at most 8.0\% in any of 28 null designs), and the endpoints together separated models that use a patient's context from models that react to any context. Brier improvement alone did not: with 20 patients and 30 items each, it was significant in 91\% of studies of a model that ignores whose chart it is given, against 6\% for context specificity. Three natural analysis choices were misleading. Counting unchanged scores as disagreement gave 98--100\% false positives; comparing the size rather than the direction of shifts gave 98\% with 40 patients; and percentile bootstrap intervals covered 87\% with six patients. At a medium planted effect with 10 items per patient, pooled tests reached 80\% power with 10 patients. We evaluate no clinical data or language model; the contribution is a protocol with measured error rates, and its software.
+\end{abstract}
+
+\section{Introduction}
+
+A prescription for a drug with several uses may say little about a patient until the chart shows why it was prescribed. In a study of how physicians sort record items into sensitive-data categories, giving them access to the patient's record was followed by changes in 72.1\% of 240 responses~\citep{kaufman2024context}. This matters for tools that let patients withhold categories such as behavioral or reproductive health when their records are shared~\citep{caine2013granular,grando2020pilot,lee2025fhir}. A classifier that sees only the item cannot reproduce a judgment that depends on the chart.
+
+Language models can read the chart. The question is whether they \emph{use} it as a physician would. Two simple evaluations do not answer this. Accuracy with context mixes prior knowledge with context use: a model may label an item correctly without looking at the chart. A change in output when context is added shows only that the prompt changed. Language models are easily moved by irrelevant text~\citep{shi2023large}, so sensitivity by itself is not evidence of appropriate use.
+
+The informative quantity is the \emph{shift}. If observers label an item without and then with context, their change is a reference against which the model's change can be compared, item by item. If the model is also given a \emph{different} patient's context, agreement that persists cannot be due to the right patient's chart. \tool{} turns this idea into a study design, a set of endpoints with statistical tests, and software to run them.
+
+Testing shifts turns out to be delicate. Reference shifts are sparse, mostly in one direction, and clustered within a small number of patients. Models and observers both tend to move on ambiguous items. We found that several reasonable analyses reject almost always when there is nothing to find. Much of this paper is therefore about which analyses can be trusted. Our contributions are:
+
+\begin{itemize}
+\item \textbf{A design and five endpoints} (\cref{sec:framework}) that separate moving with context, moving in the observers' direction, and doing so because the context is the right patient's.
+\item \textbf{Patient-clustered inference} (\cref{sec:inference}) that remains usable with as few as six patients, because physician labels are expensive to collect.
+\item \textbf{Validation by simulation} (\cref{sec:simulation,sec:results}) of false-positive rates, power, and interval coverage over 212 designs, with sample-size guidance.
+\item \textbf{Three documented pitfalls} (\cref{sec:pitfalls}) for anyone comparing model shifts with human shifts, in any domain.
+\item \textbf{Open software} (\cref{sec:software}) that applies the same protocol to frozen, fine-tuned, and prompted models.
+\end{itemize}
+
+\tool{} is not a benchmark. It has no fixed dataset or leaderboard, and this paper reports no result about any language model. Users supply the data and the model, and conclusions apply to the patients and observers in those data.
+
+\section{Related work}
+
+\paragraph{Sensitive health data and context.}
+Patients want granular control over what they share~\citep{caine2013granular}, and standards-based segmentation technology is being developed to provide it~\citep{grando2020pilot,lee2025fhir,lee2026fhir}. Patients and providers do not always agree on what is sensitive or how to categorize it~\citep{soni2021pilot}. \citet{kaufman2024context} showed that physicians' categorizations change with access to the record; our design is modeled on that study. The idea that privacy depends on context is formalized as contextual integrity~\citep{nissenbaum2004privacy}, and has been used to test whether language models respect norms of information flow~\citep{mireshghallah2024secret,shao2024privacylens}. We ask a narrower question: not whether a disclosure is appropriate, but whether a model's categorization responds to a patient's chart as observers' categorizations do.
+
+\paragraph{Context and counterfactual evaluation.}
+Behavioral tests~\citep{ribeiro2020beyond}, contrast sets~\citep{gardner2020evaluating}, and counterfactually augmented data~\citep{kaushik2020learning} probe models by changing inputs in controlled ways. Work on knowledge conflicts separates what a model knows from what its context says~\citep{longpre2021entity,neeman2023disentqa}. Our mismatched-context condition plays a role similar to that of control tasks in probing~\citep{hewitt2019designing}: it shows what a method reports when the information of interest is absent.
+
+\paragraph{Clinical language models.}
+Strong performance on medical questions~\citep{singhal2023large} does not guarantee sound decisions on realistic cases~\citep{hager2024evaluation}. Changing patient attributes can expose bias~\citep{zack2024assessing}. Several recent studies examine responses to changed patient information. ClinPivot~\citep{cho2026clinpivot} and MedPIC-Bench~\citep{hou2026medpic} test whether decisions change when a clinical constraint does, and find that they often do not. \citet{zeng2026updating} report unreliable updating as evidence accumulates, and \citet{gourabathina2026sense} compare models with physicians under perturbations that should not matter. These benchmarks mostly score answers against a designated correct response or examine sensitivity to edits. \tool{} is complementary. Its reference is an observed human shift, which may be partial and contested; it includes a wrong-patient control; and the operating characteristics of its tests are measured.
+
+\paragraph{Statistics of model evaluation.}
+Model evaluations are often underpowered~\citep{card2020little} and analyzed with tests whose assumptions fail~\citep{dror2018hitchhiker}, and items that share a source should be treated as clusters~\citep{miller2024adding}. With few clusters, standard methods are too optimistic~\citep{cameron2008bootstrap}. We build on restricted permutation~\citep{winkler2015multi}, studentized permutation tests~\citep{chung2013exact}, and small-sample corrections to the bootstrap~\citep{hesterberg2015what}.
+
+\section{The framework}
+\label{sec:framework}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small,>={Stealth[length=5pt]},
+  box/.style={draw=black!45,rounded corners=2pt,align=center,inner sep=5pt,minimum height=0.95cm},
+  obs/.style={box,fill=blue!7,minimum width=3.1cm},
+  mod/.style={box,fill=orange!11,minimum width=3.1cm},
+  del/.style={box,fill=black!4,minimum width=2.1cm},
+  lab/.style={font=\small\bfseries}]
+\node[lab] at (0,1.05) {Item alone};
+\node[lab] at (5.4,1.05) {Item + own patient's chart};
+\node[lab] at (10.8,1.05) {Item + another patient's chart};
+\node[obs] (r0) at (0,0) {Observers\\$y^{\mathrm{free}}$};
+\node[obs] (r1) at (5.4,0) {Same observers\\$y^{\mathrm{own}}$};
+\node[mod] (m0) at (0,-1.6) {Model\\$s^{\mathrm{free}}$};
+\node[mod] (m1) at (5.4,-1.6) {Model\\$s^{\mathrm{own}}$};
+\node[mod] (m2) at (10.8,-1.6) {Model\\$s^{\mathrm{shuf}}$};
+\draw[->] (r0) -- (r1); \draw[->] (m0) -- (m1);
+\draw[->] (m0.south) -- ++(0,-0.3) -| (m2.south);
+\node[del] (dr) at (0,-3.7) {$\dref=y^{\mathrm{own}}-y^{\mathrm{free}}$};
+\node[del] (dc) at (5.4,-3.7) {$\dcor=s^{\mathrm{own}}-s^{\mathrm{free}}$};
+\node[del] (ds) at (10.8,-3.7) {$\dshu=s^{\mathrm{shuf}}-s^{\mathrm{free}}$};
+\draw[<->] (dr) -- node[above,align=center,font=\footnotesize]{same\\direction?} (dc);
+\draw[<->] (dc) -- node[above,align=center,font=\footnotesize]{right patient\\only?} (ds);
+\end{tikzpicture}
+\caption{Paired counterfactual design. Observers label each item without and then with the patient's chart. The model scores it under the same two conditions and with another patient's chart as a negative control. The endpoints compare the three shifts.}
+\label{fig:design}
+\end{figure}
+
+\subsection{Design and notation}
+
+A study has $P$ patients, each with a clinical snapshot and a set of short record items such as diagnoses, medications, or laboratory results (\cref{fig:design}). Each patient is assigned a fixed group of observers, two by default, who mark every item for each category in a taxonomy. They do this first from the item alone and then with the snapshot. Averaging over observers gives $y^{\mathrm{free}}_{ic}$ and $y^{\mathrm{own}}_{ic}$ for patient--item pair $i$ and category $c$. With two observers these take values in $\{0,0.5,1\}$, where 0.5 means that the observers disagreed. It is not treated as a probability: such disagreement is information rather than noise to be removed~\citep{plank2022problem,uma2021learning}.
+
+The model gives a score in $[0,1]$ under three conditions: the item alone ($s^{\mathrm{free}}$), with the patient's own snapshot ($s^{\mathrm{own}}$), and with a different patient's ($s^{\mathrm{shuf}}$). The shifts are
+\begin{equation}
+\dref = y^{\mathrm{own}}-y^{\mathrm{free}},\qquad
+\dcor = s^{\mathrm{own}}-s^{\mathrm{free}},\qquad
+\dshu = s^{\mathrm{shuf}}-s^{\mathrm{free}} .
+\end{equation}
+We call a pair--category combination $(i,c)$ a \emph{cell}. Most reference shifts are zero, so directional comparisons use only the cells where both the observers and the model moved. For a model shift $\Delta$, let $M(\Delta)=\{(i,c):\dref_{ic}\neq0,\ \Delta_{ic}\neq0\}$ and define the \emph{sign-agreement rate}
+\begin{equation}
+A(\Delta)=\frac{1}{|M(\Delta)|}\sum_{(i,c)\in M(\Delta)}\mathbf{1}\!\left[\sgn\Delta_{ic}=\sgn\dref_{ic}\right].
+\label{eq:agreement}
+\end{equation}
+The share of cells left out because the model did not move is reported next to the rate.
+
+\subsection{Endpoints}
+
+\begin{table}[t]
+\centering\small
+\caption{Endpoints of protocol v1. All tests are one-sided. $B$ is the Brier score~\citep{brier1950verification} against $y^{\mathrm{own}}$.}
+\label{tab:endpoints}
+\begin{tabularx}{\textwidth}{@{}l Y >{\raggedright\arraybackslash}p{3.7cm} >{\raggedright\arraybackslash}p{4.0cm}@{}}
+\toprule
+Endpoint & Question & Statistic & Test \\
+\midrule
+Context sensitivity & Does the own chart move the model more than another patient's? & $\mean\left(|\dcor|-|\dshu|\right)$ & Sign flips of whole patients \\
+\addlinespace
+Directional alignment & Does the model move the observers' way? & $A(\dcor)$ & Studentized permutation of items within patients \\
+\addlinespace
+Class correspondence & Do the same categories shift? & Pearson $r$ between category means of $\dref$ and $\dcor$ & Permutation of categories \\
+\addlinespace
+Context specificity & Is alignment better with the right patient's chart? & $A(\dcor)-A(\dshu)$ & Swap of conditions for whole patients \\
+\addlinespace
+Brier improvement & Does context bring scores closer to the with-context labels? & $B(s^{\mathrm{free}})-B(s^{\mathrm{own}})$ & Sign flips of whole patients \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\Cref{tab:endpoints} lists the endpoints. \emph{Context sensitivity} compares two amounts of movement, because the movement caused by the own chart alone is above zero for almost any model that reads its input. \emph{Directional alignment} asks whether the model and the observers move the same way on the same item. \emph{Class correspondence} is coarser: it is a correlation over the categories, ten by default, and is best read descriptively. \emph{Context specificity} is the central endpoint. A model that has learned which items tend to be reclassified, and in which direction, aligns with the observers whichever chart it is shown. Only a model that uses the chart loses alignment when the chart is wrong. \emph{Brier improvement} is the one accuracy-type endpoint. It is computed for models that are trained on labels, and we include it partly to show what it cannot tell.
+
+\subsection{Inference}
+\label{sec:inference}
+
+Items from one patient share a snapshot and an observer group, so the patient is the unit of resampling throughout.
+
+\paragraph{Directional alignment.} Chance agreement is not 0.5. If most reference shifts go up and the model mostly moves up, agreement is high even when the two are unrelated. The null distribution therefore permutes the rows of $\dcor$ among the items of each patient. This keeps the model's overall tendencies, and the dependence among an item's categories, and breaks only the item-level match. A permuted row usually lands on a different number of counted cells, so rates are compared after studentizing by their number:
+\begin{equation}
+z=\left(A-\bar A_{\mathrm{perm}}\right)\sqrt{|M|},
+\label{eq:student}
+\end{equation}
+where each permuted rate uses its own $|M|$ and $\bar A_{\mathrm{perm}}$ is the mean permuted rate, reported as the chance level. The $p$-value counts the observed value among the permutations~\citep{phipson2010permutation}. (The class-correspondence test in protocol v1 omits this correction, which matters only for $p$-values near the inverse of the number of permutations.)
+
+\paragraph{Context specificity.} The two rates may be computed on different cells, so cell-level differences are not available. Under the null, own and shuffled context are exchangeable for a patient, and each replicate swaps the two conditions for a random subset of patients.
+
+\paragraph{Smallest attainable $p$-value.} When there are at most as many sign or swap patterns as requested replicates, all $2^P$ are enumerated. The smallest attainable $p$-value is then $2^{-P}$, or $1/64$ with six patients. This is a limit of the design, not of the test.
+
+\paragraph{Confidence intervals.} Intervals resample whole patients and use a $t$ reference with the bootstrap standard error,
+\begin{equation}
+\hat\theta \pm t_{P-1,\,0.975}\;\mathrm{SD}_{\mathrm{boot}}\sqrt{P/(P-1)},
+\end{equation}
+clipped to the statistic's natural range. \Cref{sec:pitfalls} explains why this is preferred to percentile intervals.
+
+\paragraph{Multiplicity.} Per-category tests are corrected with the Benjamini--Hochberg procedure~\citep{benjamini1995controlling}. For directional alignment they are restricted to categories with at least 15 non-zero reference shifts. The protocol does not correct across endpoints, so a study should name its primary endpoint in advance (\cref{sec:practice}).
+
+\section{Software}
+\label{sec:software}
+
+\tool{} is written in Python and organized as a shared statistical and data layer, evaluation pipelines called \emph{tracks}, and dataset adapters. The tracks differ in how a model comes to use context; the endpoint definitions are shared.
+
+\begin{itemize}
+\item \textbf{Representation.} Item and context are embedded separately by a frozen encoder, by default Bio\_ClinicalBERT~\citep{alsentzer2019publicly}, or by a decoder model. A small trained head combines them. This asks whether the shift can be read from pretrained representations.
+\item \textbf{Adaptation.} A model is fine-tuned on labelled cases from other patients, with LoRA~\citep{hu2022lora} or full training. This asks whether the shift can be learned from cases and carried over to new patients. An optional learning curve varies the number of training patients.
+\item \textbf{Reasoning.} A language model reads the item and the chart in one prompt and returns a score for each category as JSON. Nothing is trained.
+\end{itemize}
+
+The tracks can be read as functional analogues of general knowledge, supervised experience, and deliberation at the point of decision. The analogy organizes the comparison and is not a claim about how physicians think. The reasoning and adaptation tracks report the first four endpoints. The representation track reports directional alignment and context specificity, pooled and per category, and Brier improvement per category. Models are loaded through Transformers~\citep{wolf2020transformers}.
+
+\paragraph{Safeguards.} Several failure modes are blocked in code. Trained models are evaluated with patients held out. When a trained model is compared under own and shuffled context, \emph{both} patients are held out; otherwise the shuffled chart would be one seen in training while the patient's own chart is new, and the two conditions would differ by more than the match between chart and patient. No training objective rewards agreement with the reference shift, which would make the endpoint circular. In the reasoning and adaptation tracks, a run stops if an item's text appears verbatim in its patient's snapshot, unless the user disables the check. Every run records its configuration, seeds, and protocol version, so that results can be cited as ``\tool{} protocol v1'' independently of the code release.
+
+\paragraph{Data and taxonomy.} The bundled adapter reads a workbook of paired labels and a file of patient snapshots. Other formats need a new adapter but no change to the endpoints. The default taxonomy has ten sensitive-data categories: behavioral health, diagnoses, disabilities, infectious diseases, genetics, medications, sexual and reproductive health, social determinants of health, violence, and other. It can be replaced in the configuration, along with the prompt wording. A small synthetic dataset (6 patients, 12 observers) and a dry-run mode exercise the pipeline without a language model. Their outputs have no scientific meaning.
+
+\section{Simulation study}
+\label{sec:simulation}
+
+One dataset cannot show whether a test is valid. We therefore generated studies in which the truth is known and passed the simulated labels and scores to the same endpoint code that the tracks use. We describe the study following \citet{morris2019using}.
+
+\paragraph{Aims.} To estimate the false-positive rate and power of every confirmatory test, compare them with simpler alternatives, and measure the coverage of confidence intervals.
+
+\paragraph{Data-generating mechanism.} Everything is defined on the logit scale. Context shifts an item's logit for category $c$ by
+\begin{equation}
+s_{ic}=\mu_c+b_{p(i)c}+h_{ic}+g_{ic},
+\label{eq:shift}
+\end{equation}
+where $\mu_c$ is a common tendency of the category, $b$ a patient effect, $h$ how readily this item moves when any context is added, and $g$ the part specific to this item in this patient's context. Two observers label each item under both conditions with independent observer noise. With the default parameters (\cref{app:parameters}), about a third of reference shifts are non-zero, about two thirds of those are upward, and about 80\% are half-steps in which the observers' average moved by 0.5. The model's context-free score is the item's logit with error. Context adds a scenario-dependent shift, the model's own patient effect, and noise. Scores are rounded to 0.05, to mimic models that return round numbers, and so are often unchanged by context.
+
+\paragraph{Scenarios.} \Cref{tab:scenarios} defines six models. The key contrast is between \emph{aligned}, which follows the shift implied by the chart it is given, and \emph{non-specific}, which follows only the general tendencies $\mu_c+h_{ic}$ and so behaves the same with any chart.
+
+\begin{table}[t]
+\centering\small
+\caption{Simulated models. Every shift also includes the model's own patient effect and noise. $s(k)$ is the shift of \cref{eq:shift} implied by the chart $k$ that the model is given.}
+\label{tab:scenarios}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}p{4.4cm} Y@{}}
+\toprule
+Scenario & Systematic shift & Behavior \\
+\midrule
+Unrelated & none & Moves with context, but without relation to the observers \\
+Aligned & $d\cdot s(k)$ & Uses the chart it is given as observers would \\
+Non-specific & $d\cdot(\mu+h)$ & Has learned which items move, and ignores whose chart it is \\
+Partial & $\pm d\cdot s(k)$ & Aligned in half of the categories and reversed in the others \\
+Attenuated & none; all movement $\times(1-a)$ if $k$ is another patient & Moves further with the own chart, in unrelated directions \\
+Attenuated non-specific & $0.5\,(\mu+h)$; all movement $\times(1-a)$ if $k$ is another patient & Moves the observers' way with any chart, but further with the own chart \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Design grid.} We crossed 6, 10, 20, and 40 patients with 10 and 30 items per patient, effects $d\in\{0.25,0.5,1\}$, and attenuations $a\in\{0.05,0.1,0.25,1\}$, all with ten categories. Further designs increase the model's patient effect, which correlates a patient's cells, and add a factor shared by all categories of an item. In total there are 212 designs, with 500 replicates for each of the 28 unrelated designs and 200 for the others: 50{,}800 simulated studies. Each test used 1{,}000 random permutations and each interval 500 bootstrap resamples. The Monte Carlo standard error of a 5\% rejection rate is 1.0 percentage point with 500 replicates and 1.5 with 200.
+
+\paragraph{Performance measures.} We report rejection rates at $\alpha=0.05$ and coverage of nominal 95\% intervals. A per-category family counts as rejecting if any category is significant after correction. True values for coverage are zero by construction or Monte Carlo estimates from 4{,}000 patients.
+
+\paragraph{Additional analyses.} We compared six interval methods over 64 designs with 1{,}000 replicates each. We also compared four versions of the directional-alignment test in a separate run of 2{,}000 unrelated studies from the same generator, with independently written permutation code.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{The endpoints separate kinds of context use}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.93\textwidth]{figures/fingerprint.pdf}
+\caption{Share of simulated studies in which each endpoint is significant, with 20 patients, 30 items per patient, $d=0.5$, and $a=0.25$. Each kind of model has its own pattern. Context specificity is the only endpoint that is significant for the aligned model and stays near 5\% for the non-specific one. Unrelated row: 500 replicates; others: 200.}
+\label{fig:fingerprint}
+\end{figure}
+
+\Cref{fig:fingerprint} shows the pattern of significant endpoints for each model. No single endpoint is sufficient. The aligned and non-specific models both pass directional alignment, and rightly so, since both agree with the observers item by item. They also both pass class correspondence. Context specificity separates them. Over all designs of the non-specific model it was significant in 2.5--7.5\% of studies.
+
+\textbf{Brier improvement does not separate them.} With 20 patients and 30 items, context improved the Brier score significantly in at least one category in 91\% of studies of the non-specific model at $d=0.5$, and in every study with 40 patients and 30 items. The model's scores do move closer to the with-context labels, because it has learned how labels tend to change. But it would do the same with anyone's chart. A gain in accuracy when context is added is therefore not evidence that a model uses the patient's context.
+
+\textbf{Context sensitivity answers a different question.} It is not significant for the aligned model, which moves just as far with another patient's chart, only in other directions. It detects a model that responds more strongly to the right chart, whether or not the response is right. A null result for sensitivity therefore does not rule out appropriate use of context, and a positive one does not establish it.
+
+\textbf{Pooled tests can hide opposing effects.} When the model is aligned in half of the categories and reversed in the rest, pooled directional alignment was significant in at most 11.5\% of studies and class correspondence in at most 2.5\%. The per-category tests detected the alignment in every study shown in \cref{fig:fingerprint}.
+
+\subsection{False-positive rates}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.86\textwidth]{figures/false_positives.pdf}
+\caption{False-positive rates in the 28 designs where the model is unrelated to the observers. Each dot is one design (500 replicates). Designs vary the numbers of patients and items, the strength of the model's patient effect, and the correlation among an item's categories. The dashed line marks the nominal 5\%.}
+\label{fig:fpr}
+\end{figure}
+
+Across the 28 unrelated designs, the false-positive rates of the protocol tests ranged from 0 to 5.6\% for context sensitivity, 0 to 5.4\% for pooled directional alignment, 0.2 to 6.0\% for its per-category version, 3.4 to 7.2\% for class correspondence, 2.0 to 8.0\% for context specificity, and 0 to 1.0\% for Brier improvement (\cref{fig:fpr}). The 8.0\% occurred in one design, with 10 patients and 10 items. The other 27 designs of that test reached at most 6.0\%, but a slight excess in very small studies cannot be excluded.
+
+Tests that ignore the structure of the data did worse. A per-category binomial test of agreement against 0.5 rejected in up to 54\% of studies and an asymptotic Mantel--Haenszel test~\citep{mantel1959statistical} in up to 19\%. Even a patient-level test of pooled agreement against 0.5 reached 20\%, because chance agreement is not 0.5.
+
+Some tests are conservative. A strong patient effect in the model lowered the rate for directional alignment to 0\% with 40 patients and 30 items. In these designs, rounding prevents scores near zero from moving further down, and the permutation null does not fully reproduce this. The error is toward missing alignment. The Brier test is conservative in this scenario because an unrelated shift makes the score worse, not merely no better.
+
+\subsection{Power and sample size}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/power.pdf}
+\caption{Power for the aligned model by number of patients. The dashed line marks 80\%. Pooled directional alignment needs the fewest patients and per-category tests the most.}
+\label{fig:power}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Smallest number of patients in the grid (6, 10, 20, 40) that gave at least 80\% power for the aligned model, with the default, weak model patient effect.}
+\label{tab:samplesize}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{$d=0.25$} & \multicolumn{2}{c}{$d=0.5$}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Endpoint & 10 items & 30 items & 10 items & 30 items\\
+\midrule
+\tablerows{generated/sample_size_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{fig:power} and \cref{tab:samplesize} show what a study can expect; \cref{app:power} gives the values. At $d=0.5$ with 10 items per patient, 10 patients gave power of 0.98 for directional alignment, 0.89 for class correspondence, and 0.87 for context specificity. At $d=0.25$ context specificity needed 20 patients. More items per patient helped considerably: with 30 items, six patients gave 0.91 at $d=0.5$. Per-category directional alignment with 10 items needed 20 patients at $d=0.5$ and did not reach 80\% even with 40 at $d=0.25$. Brier improvement had almost no power with six patients and 10 items, since with a smallest $p$-value of $1/64$ a category can be significant only if at least four of the ten reach that floor.
+
+These figures assume that the model's own patient effect is weak. With a strong one (standard deviation 2.0 instead of 0.3, on the logit scale), power for context specificity at $d=0.5$ with 10 items fell from 1.00 to 0.61 with 40 patients, and from 0.87 to 0.20 with 10. \Cref{tab:samplesize} is best read as a lower bound.
+
+\subsection{Three pitfalls}
+\label{sec:pitfalls}
+
+\begin{table}[t]
+\centering\small
+\caption{False-positive rate of four tests of pooled directional alignment when the model is unrelated to the observers (10 items per patient, 500 studies per column). The first test is almost always wrong.}
+\label{tab:ablation}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{4}{c}{Patients}\\
+\cmidrule(l){2-5}
+Test & 6 & 10 & 20 & 40\\
+\midrule
+\tablerows{generated/ablation_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Counting ``no change'' as disagreement.} It seems natural to compute agreement over all cells where the observers moved, and to count an unchanged model score as a failure to agree. With a permutation null, this rejected in 98--100\% of studies with an unrelated model (\cref{tab:ablation}). The reason is that models and observers move on the same items, namely the ambiguous ones. In the simulation, the model moved in 69\% of the cells where the observers moved and in 38\% of the others. Permuting items breaks this coincidence, so the observed rate looks high although the directions are random. Restricting the rate to cells where the model moved (\cref{eq:agreement}) removes the problem. It leaves a mildly conservative test, at 2\%, and studentizing (\cref{eq:student}) brings it to 4--6\%.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.9\textwidth]{figures/magnitude.pdf}
+\caption{False-positive rate of two statistics for context specificity. The model moves the observers' way with any chart, but by a fraction $a$ less with another patient's (30 items per patient). It is no better aligned with the own chart, so neither statistic should reject.}
+\label{fig:magnitude}
+\end{figure}
+
+\paragraph{Comparing sizes instead of directions.} An earlier version of context specificity compared the mean of $\sgn(\dref)\cdot\Delta$ between own and shuffled context. This also grows when the model merely moves \emph{further} with the own chart. For a model that moves the observers' way with any chart but 25\% less with another patient's, it rejected in 34\% of studies with 6 patients and 98\% with 40 (\cref{fig:magnitude}). More data makes the error worse. The difference in sign-agreement rates depends only on direction and rejected in 1.5--7.5\% of studies for all $a\le0.25$. At $d=0.5$ in the aligned scenario, the change cost at most four percentage points of power.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.8\textwidth]{figures/coverage.pdf}
+\caption{Coverage and width of 95\% intervals for the context-specificity difference (10 items per patient, averaged over scenarios). The coverage axis does not start at zero.}
+\label{fig:coverage}
+\end{figure}
+
+\paragraph{Percentile bootstrap intervals with few patients.} Resampling patients is necessary but not sufficient. Percentile intervals for the context-specificity difference covered the true value in 87\% of studies with 6 patients, 91\% with 10, and 94\% with 40 (\cref{fig:coverage}). The bias-corrected and accelerated interval~\citep{efron1987better} did no better, because the problem is not skewness but too small a spread. The $t$ interval with a corrected bootstrap standard error covered 95\% throughout. It was 1.46 times as wide with 6 patients and 1.05 times with 40. That width reflects what six patients can support.
+
+\section{Discussion}
+
+\subsection{Using the protocol}
+\label{sec:practice}
+
+\begin{table}[t]
+\centering\small
+\caption{Reading the endpoints together. $+$: significant; $-$: not significant in an adequately powered study; $\cdot$: either.}
+\label{tab:reading}
+\begin{tabularx}{\textwidth}{@{}ccc Y@{}}
+\toprule
+Sensitivity & Alignment & Specificity & Interpretation \\
+\midrule
+$\cdot$ & $+$ & $+$ & The model moves as the observers do, and this depends on the right patient's chart. \\
+$-$ & $+$ & $-$ & The model reproduces general tendencies of the shift, whichever chart it sees. \\
+$+$ & $+$ & $-$ & As above, but it also responds more strongly to the right chart. \\
+$+$ & $-$ & $-$ & The right chart moves the model more, but not in the observers' direction. \\
+$-$ & $-$ & $-$ & No sign of appropriate context use. Check the per-category results for opposing effects. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\Cref{tab:reading} summarizes how the endpoints combine. We suggest four habits. First, name directional alignment and context specificity as co-primary, requiring both, since together they carry the claim that a model uses a patient's context appropriately. Second, plan for at least 10 patients with 30 items each, or 20 with 10, and more if per-category conclusions matter. Third, report the chance agreement level and the share of unchanged scores with every agreement rate. Fourth, report intervals next to $p$-values, so that a null result from a small study is not read as evidence of absence. Studies of language models in health care should also follow TRIPOD-LLM~\citep{gallifant2025tripod}.
+
+Nothing in the endpoints is specific to privacy. The design applies whenever people judge the same item with and without additional information and a model is meant to respond to it likewise, for example in triage, coding, or content moderation. The pitfalls apply there as well.
+
+\subsection{Limitations}
+
+\paragraph{No real data.} This paper validates statistics, not models. We have not shown that any language model has or lacks appropriate context sensitivity, nor how large real effects are. The planted effects $d$ and $a$ have no established real-world equivalents, so the sample sizes are planning aids. Pipeline effects such as malformed model output are also outside the simulation.
+
+\paragraph{One family of generative models.} All operating characteristics come from the additive logit model above. The generator and the endpoints were developed in the same project, and some tests were revised after earlier simulations exposed their faults. The reported rates come from the revised tests evaluated on the same designs, so they are not a blind validation. Other dependence structures may behave differently.
+
+\paragraph{The reference shift is not purely an effect of context.} Observers label each item twice, always in the same order. Some of $\dref$ is therefore reconsideration or inconsistency. In the simulation this adds noise, but in a real study it could also be systematic. A subset of items labelled twice \emph{without} context would estimate it, and we recommend collecting one.
+
+\paragraph{The control depends on the donor.} Another patient's chart may resemble the right one. If patients are similar, a model that uses charts correctly will lose little alignment, and context specificity will understate it. Results should be read relative to the diversity of the patients in the study.
+
+\paragraph{Agreement is not correctness.} Observers can be wrong or biased, and their shifts can encode stigma. Agreement with them shows similarity of response, not that the response is right.
+
+\paragraph{Undefined and weak cases.} Context specificity is undefined if a model never moves with a shuffled chart. Class correspondence rests on as few points as there are categories. Directional alignment loses power when the model has a strong patient effect of its own.
+
+\subsection{Next steps}
+
+The most important next step is to apply the protocol to physician-labelled data. An early version of the analysis has been presented at a conference~\citep{dianaty2026early}. Planned extensions to the software include running one model family through all three tracks, perturbing individual fields of the chart to see which content drives a shift, and supporting further data formats.
+
+\section{Conclusion}
+
+Whether a model uses a patient's context cannot be read from its accuracy, nor from the fact that its output changes. It can be tested by comparing the model's shift with an observed human shift and by asking whether the agreement survives when the chart belongs to someone else. \tool{} provides that test, with inference that holds up in small clustered studies and with its error rates measured in advance.
+
+\section*{Code and data availability}
+\tool{} is available under the Apache License 2.0 at \url{https://github.com/soroushdty/LM-ContextProbe}. This paper describes version 0.2.0 (commit \texttt{4fa7a2a}), protocol v1. The repository contains the simulation code, the summary results used here, and, in \texttt{paper/}, the scripts that produce every figure and generated table. The paper uses only simulated data. The repository contains no data from human participants.
+
+\section*{Acknowledgments}
+\tool{} grew out of work on patient-controlled segmentation of sensitive health data in the SHARES project led by Adela Grando at Arizona State University. Its paired design is modeled on the study by \citet{kaufman2024context}.
+% AUTHOR: add funding and competing-interest statements before submission.
+
+\section*{Use of generative AI}
+An AI assistant (Claude, Anthropic) drafted this manuscript from the repository's code, documentation, and simulation results, and wrote the plotting scripts and the simulation behind \cref{tab:ablation}. The author takes responsibility for the content.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\clearpage
+\appendix
+
+\section{Simulation parameters}
+\label{app:parameters}
+
+\begin{table}[H]
+\centering\small
+\caption{Default parameters of the generator (logit scale unless noted).}
+\begin{tabular}{@{}llr@{}}
+\toprule
+& Parameter & Value\\
+\midrule
+Items & Mean, SD of the context-free logit & $-2.0$, 3.0\\
+Reference shift & Mean, SD of the category tendency $\mu_c$ & 0.5, 0.5\\
+& SD of the patient effect $b$ & 0.7\\
+& SD of the item effect $h$ & 0.7\\
+& SD of the item-by-context effect $g$ & 0.7\\
+Observers & Number per patient & 2\\
+& SD of observer noise & 0.5\\
+Model & SD of the context-free error & 0.5\\
+& SD of the model's patient effect & 0.3 (also 1.0, 2.0)\\
+& SD of the shift noise & 0.5\\
+& Rounding of scores (probability scale) & 0.05\\
+Item factor & SD of a factor shared by an item's categories & 0 (also 1.0)\\
+Taxonomy & Number of categories & 10\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The category tendencies $\mu_c$ are drawn once and held fixed over all designs, as a property of the taxonomy. For a shuffled chart, the donor patient is drawn uniformly for each item. The implied shift uses the donor's $b$, keeps the item's $h$, and redraws $g$. The designs with a stronger model patient effect comprise the unrelated scenario with 30 items per patient and the aligned scenario over the full grid. The shared item factor was added to the unrelated scenario with 30 items at all three patient-effect sizes. The study used seed 2026.
+
+\section{Power of the protocol tests}
+\label{app:power}
+
+\begin{table}[H]
+\centering\small
+\caption{Power by number of patients and items per patient. Context sensitivity is shown for the attenuated scenario and the others for the aligned scenario (200 replicates per design; Monte Carlo SE at most 0.035). Values are rounded to two decimals.}
+\begin{tabular}{@{}ll@{\hspace{10pt}}cccc@{\hspace{18pt}}cccc@{}}
+\toprule
+& & \multicolumn{4}{c}{10 items per patient} & \multicolumn{4}{c}{30 items per patient}\\
+\cmidrule(lr){3-6}\cmidrule(l){7-10}
+Endpoint & Effect & 6 & 10 & 20 & 40 & 6 & 10 & 20 & 40\\
+\midrule
+\tablerows{generated/power_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
