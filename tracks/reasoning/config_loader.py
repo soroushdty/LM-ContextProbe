@@ -51,6 +51,7 @@ REQUIRED_TOP_LEVEL_KEYS: list[str] = [
 OPTIONAL_TOP_LEVEL_DEFAULTS: dict[str, object] = {
     "skip_label_leakage_check": False,
     "shuffled_context_assignment": "per_item",
+    "model_revision": None,
 }
 
 # How each patient-item pair gets its shuffled context:
@@ -122,6 +123,22 @@ def validate_shuffled_context_assignment(value: Any) -> None:
         )
 
 
+def validate_model_revision(cfg: dict[str, Any]) -> None:
+    """Check ``model_revision``: a branch, tag or commit of the one model that is run."""
+    revision = cfg.get("model_revision")
+    if revision is None:
+        return
+    if not isinstance(revision, str) or not revision.strip():
+        raise ConfigError("'model_revision' must be a non-empty string or null.")
+    if len(cfg["model_ids"]) != 1:
+        raise ConfigError("'model_revision' needs exactly one model in 'model_ids'.")
+    if cfg["backend"] == "huggingface":
+        raise ConfigError(
+            "'model_revision' cannot be set with backend=huggingface: the inference "
+            "API does not let the caller choose a revision."
+        )
+
+
 def load_config(config_path: str | Path) -> dict[str, Any]:
     """Load and validate the reasoning configuration file.
 
@@ -174,6 +191,7 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
 
     # --- Validate model_ids --------------------------------------------------
     _validate_model_ids(cfg["model_ids"])
+    validate_model_revision(cfg)
 
     # --- Validate HF credentials for huggingface backend --------------------
     if backend == "huggingface":
@@ -260,6 +278,7 @@ def _validate_config_dict(cfg: dict[str, Any]) -> dict[str, Any]:
         )
 
     _validate_model_ids(cfg["model_ids"])
+    validate_model_revision(cfg)
 
     if backend == "huggingface":
         _validate_hf_credentials(cfg)

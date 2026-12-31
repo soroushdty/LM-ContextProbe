@@ -46,6 +46,7 @@ from tracks.reasoning.config_loader import (
     _validate_model_ids,
     load_config,
     validate_label_space_config,
+    validate_model_revision,
     validate_prompt_config,
     validate_shuffled_context_assignment,
 )
@@ -735,6 +736,7 @@ def _validate_config_dict(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # model_ids
     _validate_model_ids(cfg["model_ids"])
+    validate_model_revision(cfg)
 
     # HF credentials (only required for huggingface backend)
     if backend == "huggingface":
@@ -862,6 +864,9 @@ def main(argv: list[str] | None = None) -> int:
         logging.info("Backend overridden to: dry_run")
 
     if args.model:
+        if cfg.get("model_revision") and cfg.get("model_ids") != [args.model]:
+            logging.error("--model cannot replace the model that model_revision belongs to.")
+            return 1
         cfg["model_ids"] = [args.model]
         logging.info(f"Model overridden to: {args.model}")
 
@@ -871,6 +876,10 @@ def main(argv: list[str] | None = None) -> int:
         logging.error(f"Configuration validation failed: {exc}")
         return 1
 
+    # The cache is keyed by model ID, so each pinned revision gets its own folder.
+    if cfg["model_revision"]:
+        revision_dir = f"revision_{LLMClient.model_id_slug(cfg['model_revision'])}"
+        cfg["cache_dir"] = str(Path(cfg["cache_dir"]) / revision_dir)
     # A dry run keeps its mock responses apart from the real ones.
     if cfg["backend"] == "dry_run":
         cfg["cache_dir"] = str(Path(cfg["cache_dir"]) / "dry_run")

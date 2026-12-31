@@ -541,7 +541,7 @@ class LLMClient:
         resolved_dtype = _dtype_lookup[self._local_torch_dtype_str]
 
         self._local_tokenizer = AutoTokenizer.from_pretrained(
-            model_id, token=self._resolve_hf_token()
+            model_id, revision=self._cfg.get("model_revision"), token=self._resolve_hf_token()
         )
         # Decoder-only models need left-padding so all sequences in a batch
         # end at the same position before generation begins.
@@ -551,6 +551,7 @@ class LLMClient:
 
         self._local_model = AutoModelForCausalLM.from_pretrained(
             model_id,
+            revision=self._cfg.get("model_revision"),
             torch_dtype=resolved_dtype,
             device_map=self._local_device_map,
             token=self._resolve_hf_token(),

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **One model in all three tracks from one file** (#12). `configs/backbone_config.yaml` names the model, its revision and the dataset once, and `scripts/make_backbone_configs.py` writes a matching config for each track. The model, revision, number format, input length, dataset, item texts, seeds and context partners match; overrides that would break this are refused. `--check-model` checks from the model's config and tokenizer that every track can use it and that no input is cut.
+  - Track 3 gains `model_revision` for the `local_transformers` backend. Each pinned revision has its own cache folder.
+  - Track 1 gains `embedding_batch_size`. Before, items were embedded in batches of the training `batch_size` (2048), too many for a large decoder.
+  - Track 1 configs can live outside the repository.
+- **Fixed: Track 1 crashed on items with capital letters unless a mapping lowercased them** (`KeyError` when looking up their embeddings).
 - **Fixed: a Track 3 run after a dry run could report the dry run's mock answers.** Both used the same cache folder, so with the same config, model and prompts, a real run found every answer cached and never called the model. Present in 0.2.0. Dry runs now use `cache_dir/dry_run`, and mock answers already in a cache are run again. If you ran Track 3 after a dry run with the same `cache_dir`, check for `"backend": "dry_run"` in the cached files.
 
 - **Track 1 writes its scores in the format of Tracks 2 and 3** (#12). `scores/{context_free,correct_context,shuffled_context}_scores.csv` hold the predictions `context_specificity` is computed from: fold-pure Stage 1 scores without context, and the leave-pair-out heads' scores with the patient's own and the partner's context. Before, the shuffled-context scores were used and then discarded.

@@ -68,7 +68,8 @@ class PairedContextRepresentationAdapter:
             - ``classes``: output-dimension column names
             - ``class_definitions`` (optional): keys per class (see
               :meth:`shared.label_space.LabelSpace.from_config`)
-            - ``llm``, ``batch_size``: item embedding model and batch size
+            - ``llm``, ``embedding_batch_size`` (falls back to ``batch_size``): item
+              embedding model and batch size
             - ``DIR_CONTEXT`` (optional): patient summaries JSON for Stage 2
             - ``PROJECT_ROOT`` (optional): base for relative paths
             - plus every key the shared preprocessing pipeline reads
@@ -126,7 +127,7 @@ class PairedContextRepresentationAdapter:
             config["llm"],
             data=df[item_col],
             schema="pandas",
-            batch_size=config.get("batch_size", 32),
+            batch_size=config.get("embedding_batch_size") or config.get("batch_size", 32),
             cfg=config,
         )
 
@@ -141,11 +142,12 @@ class PairedContextRepresentationAdapter:
         train_df = df[df["split"] == "train"].reset_index(drop=True)
         test_df = df[df["split"] == "test"].reset_index(drop=True)
 
+        # The map is keyed by the embedded text, stripped but with its case kept.
         X_train = np.vstack(
-            [embedding_map[item.casefold()] for item in train_df[item_col]]
+            [embedding_map[item.strip()] for item in train_df[item_col]]
         )
         X_test = np.vstack(
-            [embedding_map[item.casefold()] for item in test_df[item_col]]
+            [embedding_map[item.strip()] for item in test_df[item_col]]
         )
 
         Y_train = train_df[context_free_cols].to_numpy(dtype=np.float32)

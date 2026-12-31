@@ -65,6 +65,9 @@ embedding_dtype: null
 # Passed to from_pretrained as device_map (e.g. auto) to spread a large model
 # over devices; requires the accelerate package. null → one device.
 embedding_device_map: null
+# Texts per embedding batch. null → items use batch_size (training_config.yaml),
+# contexts 32. Set a small number for a large decoder.
+embedding_batch_size: null
 
 # SUMMARY GENERATION CONTROLS
 ENABLE_SUMMARY: true

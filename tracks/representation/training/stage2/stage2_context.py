@@ -70,7 +70,10 @@ def build_context_vectors(
         return {}
 
     series = pd.Series(list(pid_to_str.values()))
-    emb_dict = compute_embeddings(model_id, series, schema="pandas", cfg=cfg)
+    emb_dict = compute_embeddings(
+        model_id, series, schema="pandas",
+        batch_size=cfg.get("embedding_batch_size") or 32, cfg=cfg,
+    )
 
     result = {}
     for pid_int, ctx_str in pid_to_str.items():

@@ -180,7 +180,10 @@ def _run_ablation(
 
             abl_series = pd.Series(list(pid_to_ablated_str.values()))
             try:
-                abl_emb_dict = compute_embeddings(llm, abl_series, schema="pandas", cfg=cfg)
+                abl_emb_dict = compute_embeddings(
+                    llm, abl_series, schema="pandas",
+                    batch_size=cfg.get("embedding_batch_size") or 32, cfg=cfg,
+                )
             except Exception as enc_exc:
                 logger.warning("Ablation field '%s' embedding failed: %s", field, enc_exc)
                 continue
