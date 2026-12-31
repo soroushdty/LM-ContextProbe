@@ -24,6 +24,12 @@ retry_limit: 3
 request_timeout: 60
 
 shuffled_context_seed: 123
+# Whose context an item gets in the shuffled condition:
+#   per_item → another patient drawn at random for every item (default)
+#   paired   → patients are dealt into random pairs and all of a patient's items
+#              get its partner's context, as in Tracks 1 and 2. Use it, with the
+#              same shuffled_context_seed, to compare tracks (#12).
+shuffled_context_assignment: per_item
 bootstrap_seed: 42
 permutation_seed: 42
 

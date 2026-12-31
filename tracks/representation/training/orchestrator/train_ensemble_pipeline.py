@@ -22,7 +22,14 @@ from ..shared.set_seeds import set_seeds
 from ..stage1.train_single_model import train_single_model
 from .compute_metrics_and_save import compute_metrics_df, write_metrics_csv
 from .plot_ensemble_figures import compute_ensemble_curves, write_ensemble_figures
-from shared.cv import held_out_patients, patient_splits, patient_to_fold, resolve_cv
+from shared.cv import (
+    context_swap_groups,
+    context_swap_partners,
+    held_out_patients,
+    patient_splits,
+    patient_to_fold,
+    resolve_cv,
+)
 from ..shared.soft_label_utils import (
     _soft_scores,
     _soft_average_precision,
@@ -377,7 +384,7 @@ def _leave_pair_out_context_swap(
     """Score the shuffled-context control with heads that saw neither context.
 
     Test patients with a context vector are grouped in pairs (see
-    ``pair_patients_for_context_swap``). For each group, a Stage 2 head is
+    ``shared.cv.context_swap``). For each group, a Stage 2 head is
     fitted without any of the group's patients and scores each member's
     rows twice: with the member's own context and with its swap partner's.
     Both scores come from the same head, so their difference is due to the
@@ -396,11 +403,11 @@ def _leave_pair_out_context_swap(
         scored) and ``groups``.
     """
     from ..stage2.fit_stage2_fusion import apply_stage2_fusion, project_stage2_embeddings
-    from ..stage2.stage2_context import build_fusion_matrix, pair_patients_for_context_swap
+    from ..stage2.stage2_context import build_fusion_matrix
 
     pids = np.array([int(float(p)) for p in patient_ids_test])
     with_ctx = [p for p in np.unique(pids) if int(p) in context_vectors]
-    groups = pair_patients_for_context_swap(with_ctx, seed=int(cfg.get("shuffled_context_seed", 123)))
+    groups = context_swap_groups(with_ctx, seed=int(cfg.get("shuffled_context_seed", 123)))
     if not groups:
         logger.warning(
             "Shuffled-context control skipped: %d test patient(s) have a context vector.",
@@ -408,6 +415,7 @@ def _leave_pair_out_context_swap(
         )
         return None
 
+    partner_of = context_swap_partners(groups)
     correct = np.full(Y_test_interview.shape, np.nan, dtype=np.float32)
     shuffled = np.full(Y_test_interview.shape, np.nan, dtype=np.float32)
     donors = np.full(len(pids), -1, dtype=int)
@@ -421,8 +429,8 @@ def _leave_pair_out_context_swap(
             X_test[train], pids[train], Y_test_interview[train], Y_test_survey[train],
             y_cf[train], context_vectors, class_list, cfg,
         )
-        for i, patient in enumerate(group):
-            partner = group[(i + 1) % len(group)]
+        for patient in group:
+            partner = partner_of[patient]
             rows = np.flatnonzero((pids == patient) & ~np.isnan(y_cf).any(axis=1))
             if rows.size == 0:
                 continue

@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from shared.cv import context_swap_groups, context_swap_partners
 from shared.evaluation.hypothesis_analyzer import (
     HypothesisAnalyzer,
     context_specificity_test,
@@ -16,37 +17,6 @@ from tracks.representation.statistical.hypotheses.context_specificity import (
     context_specificity_pooled,
 )
 from tracks.representation.training.orchestrator import train_ensemble_pipeline as tep
-from tracks.representation.training.stage2.stage2_context import (
-    pair_patients_for_context_swap,
-)
-
-# ---------------------------------------------------------------------------
-# Pairing
-# ---------------------------------------------------------------------------
-
-
-class TestPairPatientsForContextSwap:
-    @pytest.mark.parametrize("n", [2, 3, 6, 7])
-    def test_every_patient_in_exactly_one_group(self, n):
-        groups = pair_patients_for_context_swap(range(1, n + 1), seed=0)
-        members = [p for g in groups for p in g]
-        assert sorted(members) == list(range(1, n + 1))
-        sizes = sorted(len(g) for g in groups)
-        assert sizes == [2] * (n // 2 - 1) + ([3] if n % 2 else [2])
-
-    def test_same_seed_same_groups(self):
-        a = pair_patients_for_context_swap(range(10), seed=7)
-        assert a == pair_patients_for_context_swap(range(10), seed=7)
-        assert a != pair_patients_for_context_swap(range(10), seed=8)
-
-    def test_input_order_and_duplicates_do_not_matter(self):
-        a = pair_patients_for_context_swap([1, 2, 3, 4, 5], seed=3)
-        b = pair_patients_for_context_swap([5, 3, 3, 1, 4, 2, 2], seed=3)
-        assert a == b
-
-    def test_fewer_than_two_patients(self):
-        assert pair_patients_for_context_swap([4, 4], seed=0) == []
-
 
 # ---------------------------------------------------------------------------
 # Leave-pair-out scoring
@@ -107,6 +77,14 @@ class TestLeavePairOutContextSwap:
                 partner[p] = g[(i + 1) % len(g)]
         np.testing.assert_array_equal(out["donors"], [partner[p] for p in pids])
         assert not np.any(out["donors"] == pids)
+
+    def test_donors_match_the_other_tracks(self):
+        """Tracks 2 and 3 hold IDs as text; the partner must be the same (#12)."""
+        inputs = _swap_inputs(n_patients=12, items=2)
+        out = tep._leave_pair_out_context_swap(**inputs)
+        pids = inputs["patient_ids_test"].astype(str)
+        partner = context_swap_partners(context_swap_groups(pids, seed=5))
+        assert out["donors"].astype(str).tolist() == [partner[p] for p in pids]
 
     def test_only_the_context_differs(self):
         """With every patient given the same context vector, the swap changes
@@ -189,7 +167,7 @@ class TestPipelineShuffledContext:
 
         donors = result["shuffled_context_donors"]
         assert not np.any(donors == pids)
-        groups = pair_patients_for_context_swap(range(1, 5), seed=11)
+        groups = context_swap_groups(range(1, 5), seed=11)
         partner = {g[0]: g[1] for g in groups} | {g[1]: g[0] for g in groups}
         np.testing.assert_array_equal(donors, [partner[p] for p in pids])
 

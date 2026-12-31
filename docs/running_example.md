@@ -65,6 +65,7 @@ Under `output/reasoning/<run_id>/`:
 | `scores/<model>/context_free_scores.csv` | Context-free condition scores |
 | `scores/<model>/correct_context_scores.csv` | Correct-context condition scores |
 | `scores/<model>/shuffled_context_scores.csv` | Shuffled-context condition scores |
+| `shuffled_context_map.csv` | Whose context each item got in the shuffled condition |
 | `reports/<model>/analysis_report.md` | Endpoint analysis report (context sensitivity, directional alignment, class-level correspondence, context specificity) |
 
 ## Interpretation Caveats

@@ -24,6 +24,33 @@ def test_groups_ignore_duplicates_and_row_order():
     assert a == b
 
 
+@pytest.mark.parametrize("n", [9, 10, 12, 25, 101])
+def test_groups_do_not_depend_on_how_ids_are_stored(n):
+    """Track 1 holds IDs as integers, Tracks 2 and 3 as text (#12)."""
+    ids = range(1, n + 1)
+    as_int = [[int(p) for p in g] for g in context_swap_groups(ids, seed=123)]
+    for stored in (
+        [str(i) for i in ids],
+        [f"{i}.0" for i in ids],
+        [f"{i:03d}" for i in ids],
+        [float(i) for i in ids],
+    ):
+        groups = context_swap_groups(stored, seed=123)
+        assert [[int(float(p)) for p in g] for g in groups] == as_int
+
+
+def test_text_id_groups_are_pinned():
+    """Track 2's pairs under protocol v1; a change here changes reported values."""
+    groups = context_swap_groups([str(i) for i in range(1, 11)], seed=123)
+    assert groups == [["7", "4"], ["1", "2"], ["10", "5"], ["6", "8"], ["3", "9"]]
+
+
+def test_non_numeric_ids():
+    ids = ["P10", "P2", "P1", "a-7"]
+    groups = context_swap_groups(ids, seed=1)
+    assert sorted(p for g in groups for p in g) == sorted(ids)
+
+
 def test_fewer_than_two_patients_gives_no_groups():
     assert context_swap_groups(["only"], seed=0) == []
 

@@ -239,6 +239,33 @@ class ContextBuilder:
 
         # Draw a shuffled patient ID
         shuffled_pid: str = pool[int(rng.integers(0, len(pool)))]
+        return self.build_context_from(pid, item_text, shuffled_pid)
+
+    def build_context_from(
+        self,
+        patient_id: str | int,
+        item_text: str,
+        shuffled_patient_id: str | int,
+    ) -> str:
+        """Build the shuffled context of a Patient_Item_Pair from a given patient.
+
+        Records the mapping and returns the formatted context of
+        ``shuffled_patient_id``.
+
+        Raises
+        ------
+        ValueError
+            If ``shuffled_patient_id`` is the patient itself.
+        KeyError
+            If ``shuffled_patient_id`` is not found in ``patient_summaries.json``.
+        LabelLeakageError
+            If ``item_text`` appears in any field of the shuffled patient's
+            context.
+        """
+        pid = str(patient_id)
+        shuffled_pid = str(shuffled_patient_id)
+        if shuffled_pid == pid:
+            raise ValueError(f"Patient '{pid}' cannot be its own shuffled context.")
 
         # Record the mapping for audit
         self._shuffled_id_map[(pid, item_text)] = shuffled_pid
@@ -261,7 +288,8 @@ class ContextBuilder:
         -------
         dict
             ``{(patient_id, item_text): shuffled_patient_id}`` for every
-            :meth:`build_shuffled_context` call made so far.
+            :meth:`build_shuffled_context` or :meth:`build_context_from`
+            call made so far.
         """
         return dict(self._shuffled_id_map)
 
