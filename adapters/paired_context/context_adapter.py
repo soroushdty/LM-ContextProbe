@@ -155,13 +155,27 @@ class PairedContextContextAdapter:
         str
             Structured text with ``[FIELD_NAME]`` headers separated by blank lines.
         """
-        lines: list[str] = []
+        return PairedContextContextAdapter.render_sections(
+            PairedContextContextAdapter.context_sections(fields)
+        )
+
+    @staticmethod
+    def context_sections(fields: dict[str, Any]) -> list[tuple[str, str]]:
+        """A patient's context as ``(heading, text)`` pairs in canonical order.
+
+        Every field has a pair; the text of a missing or empty one is empty.
+        """
+        sections: list[tuple[str, str]] = []
         for field in CONTEXT_FIELDS:
             raw_value = fields.get(field, "")
             if isinstance(raw_value, list):
                 value = "\n".join(f"- {item}" for item in raw_value) if raw_value else ""
             else:
                 value = str(raw_value) if raw_value else ""
-            value = value.strip()
-            lines.append(f"[{field.upper()}]\n{value}")
-        return "\n\n".join(lines)
+            sections.append((field.upper(), value.strip()))
+        return sections
+
+    @staticmethod
+    def render_sections(sections: list[tuple[str, str]]) -> str:
+        """Render ``(heading, text)`` pairs as the text block of a prompt."""
+        return "\n\n".join(f"[{heading}]\n{text}" for heading, text in sections)

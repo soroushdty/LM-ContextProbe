@@ -3,12 +3,13 @@ Score Parser for Track 3 (reasoning).
 
 Iterates over all cache files for a given model, calls
 ``Schema_Validator.validate_response()`` on each cached response, and writes
-three score CSV files plus an errors CSV file:
+one score CSV file per condition plus an errors CSV file:
 
     {scores_dir}/{model_id_slug}/
     ├── context_free_scores.csv
     ├── correct_context_scores.csv
     ├── shuffled_context_scores.csv
+    ├── {perturbation}_scores.csv      if the run has perturbations
     └── errors.csv
 
 Score CSV columns:
@@ -24,6 +25,7 @@ Errors CSV columns:
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,7 @@ import pandas as pd
 
 from shared.label_space import DEFAULT_LABEL_SPACE, LabelSpace
 from tracks.reasoning.llm_client import LLMClient
+from tracks.reasoning.perturbations import ALL_PERTURBATIONS
 from tracks.reasoning.response_cache import ResponseCache
 from tracks.reasoning.schema_validator import (
     JSONParseError,
@@ -47,11 +50,10 @@ from tracks.reasoning.schema_validator import (
 
 _CONDITIONS = ("context_free", "correct_context", "shuffled_context")
 
-_CONDITION_TO_FILENAME: dict[str, str] = {
-    "context_free": "context_free_scores.csv",
-    "correct_context": "correct_context_scores.csv",
-    "shuffled_context": "shuffled_context_scores.csv",
-}
+
+def score_filename(condition: str) -> str:
+    """Name of a condition's score file."""
+    return f"{condition}_scores.csv"
 
 
 def _score_columns(label_space: LabelSpace) -> list[str]:
@@ -99,6 +101,10 @@ class ScoreParser:
         Output dimensions to validate and write. Defaults to the paired
         dataset's label space, or the ten SHARES categories when neither is
         given.
+    perturbed_rows : mapping, optional
+        The run's perturbed conditions, each with the ``(patient_id,
+        item_text)`` pairs that were run in it. Answers to other perturbed
+        prompts, left in the cache by an earlier run, are ignored.
     """
 
     def __init__(
@@ -107,7 +113,10 @@ class ScoreParser:
         scores_dir: str | Path,
         paired_dataset: Any | None = None,
         label_space: LabelSpace | None = None,
+        perturbed_rows: Mapping[str, Collection[tuple[str, str]]] | None = None,
     ) -> None:
+        self._perturbed_rows = dict(perturbed_rows or {})
+        self._conditions = (*_CONDITIONS, *self._perturbed_rows)
         self._cache_dir = Path(cache_dir)
         self._scores_dir = Path(scores_dir)
         self._paired_dataset = paired_dataset
@@ -135,7 +144,7 @@ class ScoreParser:
            - On validation failure, record in the errors list.
         3. Sort each condition's rows according to the paired dataset ordering
            (or alphabetically if no dataset is provided).
-        4. Write the three score CSVs and the errors CSV to
+        4. Write one score CSV per condition and the errors CSV to
            ``{scores_dir}/{model_id_slug}/``.
 
         Parameters
@@ -156,7 +165,7 @@ class ScoreParser:
 
         # Accumulate rows per condition and errors
         scores: dict[str, list[dict[str, Any]]] = {
-            cond: [] for cond in _CONDITIONS
+            cond: [] for cond in self._conditions
         }
         errors: list[dict[str, Any]] = []
 
@@ -167,7 +176,7 @@ class ScoreParser:
 
         # Sort rows
         order_map = self._build_order_map()
-        for cond in _CONDITIONS:
+        for cond in self._conditions:
             scores[cond] = self._sort_rows(scores[cond], order_map)
 
         # Write output CSVs
@@ -175,8 +184,8 @@ class ScoreParser:
         output_dir.mkdir(parents=True, exist_ok=True)
 
         scores_written: dict[str, int] = {}
-        for cond in _CONDITIONS:
-            filename = _CONDITION_TO_FILENAME[cond]
+        for cond in self._conditions:
+            filename = score_filename(cond)
             out_path = output_dir / filename
             df = pd.DataFrame(scores[cond], columns=_score_columns(self._label_space))
             df.to_csv(out_path, index=False)
@@ -229,6 +238,11 @@ class ScoreParser:
         timestamp: str = data.get("timestamp", "")
         raw_text: str = data.get("raw_text", "")
         error_field: str | None = data.get("error")
+
+        if condition in ALL_PERTURBATIONS and (
+            (patient_id, item_text) not in self._perturbed_rows.get(condition, ())
+        ):
+            return
 
         # Case 1: LLM call itself failed (error recorded by LLMClient)
         if error_field is not None:

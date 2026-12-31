@@ -1,0 +1,251 @@
+"""Perturbed versions of the correct context (#2)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from adapters.paired_context.context_adapter import (
+    CONTEXT_FIELDS,
+    PairedContextContextAdapter,
+)
+from tracks.reasoning import run_reasoning
+from tracks.reasoning.config_loader import ConfigError, load_config
+from tracks.reasoning.context_builder import ContextBuilder, LabelLeakageError
+from tracks.reasoning.llm_client import LLMClient
+from tracks.reasoning.perturbations import (
+    ALL_PERTURBATIONS,
+    DEFAULT_IRRELEVANT_LINES,
+    IRRELEVANT_HEADING,
+    Perturbations,
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+MODEL = "some/model"
+ALL_ON = {"drop_fields": "all", "reorder_fields": True, "irrelevant_text": True}
+
+RECORD = {field: [f"{field} one", f"{field} two"] for field in CONTEXT_FIELDS}
+SECTIONS = PairedContextContextAdapter.context_sections(RECORD)
+
+
+# --- the perturbations -------------------------------------------------------
+
+
+def test_all_perturbations_are_known_conditions():
+    assert Perturbations.from_config(ALL_ON).conditions == ALL_PERTURBATIONS
+    assert Perturbations.from_config(None).conditions == ()
+    assert Perturbations.from_config({}).conditions == ()
+
+
+def test_dropping_a_field_empties_it_and_changes_nothing_else():
+    p = Perturbations.from_config({"drop_fields": ["labs"]})
+    out = p.apply("drop_labs", "1", SECTIONS)
+    assert dict(out)["LABS"] == ""
+    assert [h for h, _ in out] == [h for h, _ in SECTIONS]
+    assert [s for s in out if s[0] != "LABS"] == [s for s in SECTIONS if s[0] != "LABS"]
+    # The same text as for a patient with nothing recorded there.
+    without = {k: v for k, v in RECORD.items() if k != "labs"}
+    assert PairedContextContextAdapter.render_sections(out) == (
+        PairedContextContextAdapter.format_context(without)
+    )
+
+
+def test_reordering_keeps_every_section_and_always_moves_one():
+    for patient in map(str, range(200)):
+        two = SECTIONS[:2]
+        p = Perturbations.from_config({"reorder_fields": True})
+        assert p.apply("reorder_fields", patient, two) == two[::-1]
+        out = p.apply("reorder_fields", patient, SECTIONS)
+        assert out != SECTIONS and sorted(out) == sorted(SECTIONS)
+
+
+def test_irrelevant_text_is_added_at_varying_places():
+    p = Perturbations.from_config({"irrelevant_text": ["  Mind the step "]})
+    places = set()
+    for patient in map(str, range(200)):
+        out = p.apply("irrelevant_text", patient, SECTIONS)
+        added = (IRRELEVANT_HEADING, "- Mind the step")
+        places.add(out.index(added))
+        assert [s for s in out if s != added] == SECTIONS
+    assert places == set(range(len(SECTIONS) + 1))
+
+
+@pytest.mark.parametrize("condition", ["reorder_fields", "irrelevant_text"])
+def test_draws_depend_on_the_seed_and_patient_only(condition):
+    full = Perturbations.from_config(ALL_ON)
+    alone = Perturbations.from_config({condition: True})
+    other_seed = Perturbations.from_config({**ALL_ON, "seed": 7})
+    patients = [str(i) for i in range(20)]
+    draws = [full.apply(condition, i, SECTIONS) for i in patients]
+    assert draws == [alone.apply(condition, i, SECTIONS) for i in patients]
+    assert draws != [other_seed.apply(condition, i, SECTIONS) for i in patients]
+    assert any(draw != draws[0] for draw in draws)
+
+
+def test_apply_refuses_a_condition_the_run_does_not_have():
+    with pytest.raises(ValueError, match="drop_labs"):
+        Perturbations.from_config({"reorder_fields": True}).apply("drop_labs", "1", SECTIONS)
+
+
+def test_added_text_is_checked_for_the_item():
+    builder = ContextBuilder(context_records={"1": RECORD, "2": RECORD})
+    p = Perturbations.from_config({"irrelevant_text": ["Ask about aspirin"]})
+    with pytest.raises(LabelLeakageError, match="irrelevant_text"):
+        builder.build_perturbed_sections("1", "Aspirin", "irrelevant_text", p)
+    builder = ContextBuilder(context_records={"1": RECORD}, skip_label_leakage_check=True)
+    assert builder.build_perturbed_sections("1", "Aspirin", "irrelevant_text", p)
+
+
+def test_default_lines_do_not_name_a_class():
+    from shared.label_space import DEFAULT_LABEL_SPACE
+
+    text = " ".join(DEFAULT_IRRELEVANT_LINES).lower()
+    for dim in DEFAULT_LABEL_SPACE:
+        assert dim.display_name.lower() not in text
+
+
+@pytest.mark.parametrize("section, message", [
+    (["labs"], "mapping"),
+    ({"drop": ["labs"]}, "Unknown 'perturbations' key"),
+    ({"drop_fields": "labs"}, "list of fields"),
+    ({"drop_fields": ["lab"]}, "Unknown context field.*lab"),
+    ({"drop_fields": [["labs"]]}, "Unknown context field"),
+    ({"reorder_fields": "yes please"}, "true or false"),
+    ({"irrelevant_text": []}, "non-empty lines"),
+    ({"irrelevant_text": ["ok", " "]}, "non-empty lines"),
+    ({"seed": -1}, "seed"),
+    ({"seed": True}, "seed"),
+])
+def test_wrong_config_is_refused(section, message, tmp_path):
+    with pytest.raises(ValueError, match=message):
+        Perturbations.from_config(section)
+    cfg = yaml.safe_load((_REPO_ROOT / "configs/reasoning_config.yaml").read_text())
+    path = tmp_path / "cfg.yaml"
+    path.write_text(yaml.safe_dump({**cfg, "perturbations": section}))
+    with pytest.raises(ConfigError, match=message):
+        load_config(path)
+
+
+# --- a whole run -------------------------------------------------------------
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    """Run Track 3 with a stand-in model; returns the run folder and the calls."""
+    calls: list[dict] = []
+    mock_call = LLMClient._call_dry_run
+
+    def batch_call(self, items):
+        calls.extend(items)
+        out = []
+        for item in items:
+            response = mock_call(
+                self, run_reasoning.PromptTemplate.get_prompt_hash(item["prompt"]), item["model_id"],
+                item["condition"], item["patient_id"], item["item_text"], "2026-01-01T00:00:00Z",
+            )
+            response.backend = self._cfg["backend"]
+            out.append(response)
+        return out
+
+    monkeypatch.setattr(LLMClient, "batch_call", batch_call)
+    base = yaml.safe_load((_REPO_ROOT / "configs/reasoning_config.yaml").read_text())
+    summaries = json.loads((_REPO_ROOT / base["data"]["patient_summaries_path"]).read_text())
+
+    def _run(perturbations, records=summaries, expect=0):
+        calls.clear()
+        context_path = tmp_path / "summaries.json"
+        context_path.write_text(json.dumps(records))
+        cfg = json.loads(json.dumps(base))
+        cfg["data"]["dataset_path"] = str(_REPO_ROOT / cfg["data"]["dataset_path"])
+        cfg["data"]["patient_summaries_path"] = str(context_path)
+        cfg.update(
+            model_ids=[MODEL], output_dir=str(tmp_path / "out"), cache_dir=str(tmp_path / "cache"),
+            n_bootstrap_resamples=20, n_permutations=20, perturbations=perturbations,
+        )
+        path = tmp_path / "cfg.yaml"
+        path.write_text(yaml.safe_dump(cfg))
+        before = set((tmp_path / "out").glob("run_*"))
+        assert run_reasoning.main(["--config", str(path)]) == expect
+        (folder,) = set((tmp_path / "out").glob("run_*")) - before
+        return folder, list(calls)
+
+    _run.summaries = summaries
+    return _run
+
+
+def _scores(folder: Path) -> dict[str, pd.DataFrame]:
+    paths = (folder / "scores" / LLMClient.model_id_slug(MODEL)).glob("*_scores.csv")
+    return {p.name.removesuffix("_scores.csv"): pd.read_csv(p, dtype=str) for p in paths}
+
+
+def test_run_scores_every_perturbed_context(run):
+    folder, calls = run(ALL_ON)
+    assert len(calls) == 30 * 13
+    scores = _scores(folder)
+    assert set(scores) == {"context_free", "correct_context", "shuffled_context", *ALL_PERTURBATIONS}
+    for df in scores.values():
+        pd.testing.assert_frame_equal(
+            df[["patient_id", "item_text"]], scores["correct_context"][["patient_id", "item_text"]])
+
+    prompts = {(c["condition"], c["patient_id"], c["item_text"]): c["prompt"] for c in calls}
+    for (condition, pid, item), prompt in prompts.items():
+        correct = prompts[("correct_context", pid, item)]
+        if condition == "drop_summary":
+            assert prompt == correct.replace(run.summaries[pid]["summary"], "")
+        if condition in ALL_PERTURBATIONS:
+            assert prompt != correct and f"ITEM: {item}\n" in prompt
+
+    index = json.loads((folder / "artifact_index.json").read_text())
+    for condition in ALL_PERTURBATIONS:
+        assert (folder / index[f"track3.scores.{condition}"]).exists()
+    manifest = json.loads((folder / "run_manifest.json").read_text())
+    assert manifest["perturbed_conditions"] == list(ALL_PERTURBATIONS)
+    table = pd.read_csv(folder / index["track3.perturbation_map"])
+    assert len(table) == 6 * 10 and table["changed"].all()
+    row = table[table["condition"] == "drop_labs"].iloc[0]
+    assert row["sections"].split() == [f for f in CONTEXT_FIELDS if f != "labs"]
+
+
+def test_answers_are_cached_and_left_out_when_not_asked_for(run):
+    run(ALL_ON)
+    folder, calls = run({"reorder_fields": True})
+    assert calls == []
+    assert set(_scores(folder)) == {
+        "context_free", "correct_context", "shuffled_context", "reorder_fields"}
+
+    folder, calls = run(None)
+    assert calls == []
+    assert set(_scores(folder)) == {"context_free", "correct_context", "shuffled_context"}
+    slug = LLMClient.model_id_slug(MODEL)
+    assert pd.read_csv(folder / "scores" / slug / "errors.csv").empty
+    assert not (folder / "perturbation_map.csv").exists()
+
+    # Another seed changes the prompt, so the cached answer is not used.
+    _, calls = run({"irrelevant_text": True, "seed": 9})
+    assert {c["condition"] for c in calls} == {"irrelevant_text"}
+
+
+def test_empty_field_is_not_scored_again(run):
+    run({"drop_fields": ["labs"]})
+    records = json.loads(json.dumps(run.summaries))
+    records["2"]["labs"] = []
+    folder, calls = run({"drop_fields": ["labs"]}, records)
+    # The answer cached when the patient still had labs is not reported either.
+    assert "2" not in {c["patient_id"] for c in calls if c["condition"] == "drop_labs"}
+    scores = _scores(folder)
+    assert set(scores["drop_labs"]["patient_id"]) == {"1", "3", "4", "5", "6"}
+    assert "2" in set(scores["correct_context"]["patient_id"])
+    table = pd.read_csv(folder / "perturbation_map.csv", dtype={"patient_id": str})
+    assert table.set_index("patient_id")["changed"].to_dict() == {
+        str(i): i != 2 for i in range(1, 7)}
+
+
+def test_leaking_text_stops_the_run_before_any_call(run):
+    folder, _ = run(None)
+    item = _scores(folder)["context_free"]["item_text"].iloc[0]
+    _, calls = run({"irrelevant_text": [f"Ask about {item}"]}, expect=1)
+    assert calls == []
