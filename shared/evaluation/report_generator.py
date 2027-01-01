@@ -129,7 +129,7 @@ class ReportGenerator:
     perturbation_results:
         Optional records of
         :func:`shared.evaluation.perturbation_analysis.analyze_perturbations`.
-        With them the report gets a section on the perturbed contexts.
+        With them the report gets a section on the perturbations.
     """
 
     def __init__(
@@ -488,13 +488,19 @@ class ReportGenerator:
 
     def _subsection_perturbations(self) -> str:
         margins = {r["margin"] for r in self._perturbations if r["expected"] == "no change"}
+        # Scores without context are no shift, so they have no agreement.
+        shifts = [r for r in self._perturbations if r["compared_with"] != "context_free"]
+        paraphrased = len(shifts) < len(self._perturbations)
         lines = [
-            "### Perturbed Contexts\n",
+            "### Perturbations\n",
             "The correct patient's context, changed in one way. **Movement** is the mean "
             "absolute difference from the correct-context scores, as a share of the "
             "context effect (mean |Delta_LLM_Correct|) on the same cells: 1 means that "
             "the change moves the scores as far as adding the context did. Each row "
             "covers the patients whose context the perturbation changed.\n",
+            *(["In the paraphrased conditions, the item is in other words and the context is "
+               "unchanged. Each is compared with the same condition in the original wording, "
+               "on the items that have a paraphrase.\n"] if paraphrased else []),
             "| Perturbation | Patients | Pairs | Expected | Movement / context effect | 95% CI | No change shown? |",
             "|---|---|---|---|---|---|---|",
         ]
@@ -515,11 +521,13 @@ class ReportGenerator:
         lines += [
             "\n**Sign agreement with the reference**, with the correct and with the "
             "perturbed context (two-sided paired swap test; the last column is "
-            "Holm-adjusted over the perturbations):\n",
+            "Holm-adjusted over the perturbations)."
+            + (" With a paraphrased item, the shift is measured from the paraphrased item "
+               "without context." if paraphrased else "") + "\n",
             "| Perturbation | Correct | Perturbed | Difference | 95% CI | p-value | Adjusted p |",
             "|---|---|---|---|---|---|---|",
         ]
-        for r in self._perturbations:
+        for r in shifts:
             lines.append(
                 f"| {r['condition']} | {_fmt(r['alignment_correct'])} "
                 f"| {_fmt(r['alignment_perturbed'])} | {_fmt(r['alignment_difference'])} "

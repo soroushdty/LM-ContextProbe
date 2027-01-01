@@ -47,18 +47,22 @@ n_permutations: 10000
 #   intro: "You are a clinical privacy expert. Classify the following EHR item into privacy categories."
 #   category_type: privacy
 
-# Perturbed versions of the correct context (#2), each an extra condition that is
-# scored for every item. null: none. Every one of them costs as many model calls
-# as a standard condition; all ten together take 13 calls per item instead of 3.
+# Perturbed versions of the correct context and of the items (#2), each an extra
+# condition that is scored for every item. null: none. Every one of them costs as
+# many model calls as a standard condition (paraphrase_file: two of them); all
+# together take 15 calls per item instead of 3.
 # perturbations:
 #   drop_fields: all        # empty one context field at a time; or a list of fields
 #   reorder_fields: true    # the sections in another order
 #   irrelevant_text: true   # an added section that says nothing about the patient;
 #                           # or your own list of lines, which must not touch on any
 #                           # of the classes
+#   paraphrase_file: examples/synthetic/paraphrases.csv  # the items in other words, with
+#                           # and without context; write your own, see
+#                           # docs/data_format.md#paraphrases
 #   seed: 123               # order and place of the added section, per patient
-#   equivalence_margin: 0.2 # reordering and irrelevant text count as changing
-#                           # nothing if they move the scores by less than this share
+#   equivalence_margin: 0.2 # reordering, irrelevant text and paraphrases count as
+#                           # changing nothing if they move the scores by less than this share
 #                           # of the context effect; set it before seeing results
 perturbations: null
 

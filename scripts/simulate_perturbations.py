@@ -26,6 +26,8 @@ rejects at 0.05, and the coverage of its 95% CI.
   rejection rate is the false-positive rate. For a model whose shifts are
   aligned with the reference, for one whose shifts are not, and with noise of
   uneven size.
+* ``reworded``: the same for a paraphrased item, whose context-free scores differ
+  from the original item's too. All four sets of scores have independent noise.
 * ``weakened``: a share ``w`` of the shift is replaced by noise of the same
   size, as if the perturbation removed part of what the model used.
 
@@ -69,6 +71,9 @@ ALIGNMENT = {
     "redrawn_aligned": (ALIGNED, "redrawn", 0.3, "even"),
     "redrawn_aligned_uneven": (ALIGNED, "redrawn", 0.3, "very_uneven"),
     "redrawn_unrelated": (UNRELATED, "redrawn", 0.3, "even"),
+    "reworded_aligned": (ALIGNED, "reworded", 0.3, "even"),
+    "reworded_aligned_uneven": (ALIGNED, "reworded", 0.3, "very_uneven"),
+    "reworded_unrelated": (UNRELATED, "reworded", 0.3, "even"),
     "weakened_0.25": (ALIGNED, "weakened", 0.25, "even"),
     "weakened_0.5": (ALIGNED, "weakened", 0.5, "even"),
     "weakened_1": (ALIGNED, "weakened", 1.0, "even"),
@@ -79,7 +84,10 @@ def draw(
     design: SimulationDesign, kind: str, amount: float, spread: str, rng: np.random.Generator,
     balanced: bool = False,
 ) -> tuple[np.ndarray, ...]:
-    """One dataset: patients, the three sets of scores and the reference delta.
+    """One dataset: patients, the sets of scores and the reference delta.
+
+    The scores are context-free, correct, perturbed, and those the perturbed
+    ones shift from: the context-free ones again unless the item is reworded.
 
     ``balanced`` gives the patients' noise sizes the exact quantiles of their
     distribution, for the true value of a statistic.
@@ -96,21 +104,25 @@ def draw(
         moved = rng.random((len(pids), 1)) < share
         return size[pids][:, None] * moved * rng.normal(size=correct.shape)
 
-    shift = correct - free
+    shift, perturbed_free = correct - free, free
     if kind == "jitter":
         perturbed = correct + amount * noise()
     elif kind == "redrawn":
         correct, perturbed = correct + amount * noise(), correct + amount * noise()
+    elif kind == "reworded":
+        free, perturbed_free = free + amount * noise(), free + amount * noise()
+        correct, perturbed = correct + amount * noise(), correct + amount * noise()
     else:
         perturbed = free + (1 - amount) * shift + amount * shift.std() * noise()
-    scores = [np.round(expit(x) / ROUND) * ROUND for x in (free, correct, perturbed)]
+    scores = [np.round(expit(x) / ROUND) * ROUND for x in (free, correct, perturbed, perturbed_free)]
     return pids, *scores, study.delta_reference
 
 
 def analyze(data: tuple, n_bootstrap: int, n_permutations: int, seed: int = 0) -> dict:
-    pids, free, correct, perturbed, reference = data
+    pids, free, correct, perturbed, perturbed_free, reference = data
     return analyze_perturbations(
-        pids, free, correct, {"p": perturbed}, reference, no_change_expected=["p"],
+        pids, free, correct, {"p": perturbed, "p_free": perturbed_free}, reference,
+        no_change_expected=["p"], own_context_free={"p": "p_free"},
         n_bootstrap=n_bootstrap, n_permutations=n_permutations, seed=seed,
     )[0]
 
@@ -121,7 +133,7 @@ def noise_for(ratio: float, spread: str, n_patients: int) -> float:
     low, high = 0.0, 8.0
     for _ in range(16):
         mid = (low + high) / 2
-        _, free, correct, perturbed, _ = draw(
+        _, free, correct, perturbed, _, _ = draw(
             design, "jitter", mid, spread, np.random.default_rng(12345), balanced=True
         )
         if np.abs(perturbed - correct).mean() < ratio * np.abs(correct - free).mean():
@@ -200,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
                 replace(design, n_patients=args.truth_patients), kind, amount, spread,
                 np.random.default_rng(12345), balanced=True,
             )
-            truth = 0.0 if kind == "redrawn" else analyze(large, 2, 2)["alignment_difference"]
+            truth = 0.0 if kind in ("redrawn", "reworded") else analyze(large, 2, 2)["alignment_difference"]
             cases.append(({"case": name, "truth": truth}, design, kind, amount, spread))
         df = simulate(cases, args.n_bootstrap, args.n_permutations)
         df["coverage"] = _covered(df, "alignment")

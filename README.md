@@ -244,6 +244,7 @@ All configuration files live in `configs/`.
 | `shuffled_context_seed`, `bootstrap_seed`, `permutation_seed` | Reproducibility seeds |
 | `shuffled_context_assignment` | `per_item` (default) or `paired`: whether the shuffled context is drawn per item or is one partner per patient, as in Tracks 1 and 2 |
 | `model_revision` | Branch, tag or commit of the model (one model in `model_ids`, `local_transformers`) |
+| `perturbations` | Extra conditions that test what the model responds to: context fields dropped or reordered, irrelevant text added, items paraphrased ([details](docs/methodology.md#perturbed-contexts)). Off by default |
 | `n_bootstrap_resamples`, `n_permutations` | Statistical test parameters |
 | `output_dir`, `cache_dir`, `scores_dir`, `reports_dir` | Output paths |
 
@@ -261,7 +262,6 @@ Three YAML files control the Stage-1/Stage-2 pipeline:
 
 Planned work is tracked in [GitHub issues](https://github.com/soroushdty/LM-ContextProbe/issues). None of it is available yet:
 
-- **Context perturbation suite**: field-level ablation, irrelevant-context insertion, field reordering, and item paraphrasing for the reasoning track, to test whether context shifts come from clinically relevant content.
 - **TRIPOD-LLM report**: an auto-filled TRIPOD-LLM checklist per run, with links to the supporting artifacts and explicit TODOs for author-only items.
 - **Multi-agent reference emulation**: blind LLM rater pairs with consensus and adjudication, mirroring the paired-physician reference design (aligned with the EviTrace multi-agent roadmap).
 - **Distribution-shift results** ([#6](https://github.com/soroushdty/LM-ContextProbe/issues/6)): `scripts/compare_datasets.py` compares a model's endpoints between two datasets and is validated in simulation; it awaits a second dataset in the paired-context format.

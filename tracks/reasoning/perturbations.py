@@ -1,11 +1,11 @@
-"""Perturbed versions of a patient's own context (#2).
+"""Perturbed versions of a patient's own context, and paraphrased items (#2).
 
 Each perturbation is an extra condition: the item with the correct patient's
 context, changed in one way. Comparing its scores with the ``correct_context``
 scores shows what in the context the model responds to.
 
 ===================  =====================================================
-Condition            Change
+Condition            Change to the context
 ===================  =====================================================
 ``drop_<field>``     The field is emptied. Its heading stays, as it does for
                      a patient with nothing recorded there (and as in Track
@@ -18,6 +18,11 @@ Condition            Change
 The new order and the place of the added section are drawn per patient, from
 the seed and the patient ID only, so they do not depend on which other patients
 or perturbations are in the run. All items of a patient get the same text.
+
+Two more conditions change the item and not the context. They show the item in
+other words, from a file (``paraphrase_file``, see
+:mod:`tracks.reasoning.paraphrases`): ``paraphrased_context_free`` without
+context and ``paraphrased_correct_context`` with the correct patient's.
 
 Canonical path: tracks/reasoning/perturbations.py
 """
@@ -38,13 +43,25 @@ DROP_PREFIX = "drop_"
 REORDER = "reorder_fields"
 IRRELEVANT = "irrelevant_text"
 
-# Every condition this module can make, whatever a run's config asks for.
-ALL_PERTURBATIONS: tuple[str, ...] = (
+PARAPHRASED_FREE = "paraphrased_context_free"
+PARAPHRASED_CORRECT = "paraphrased_correct_context"
+
+CONTEXT_PERTURBATIONS: tuple[str, ...] = (
     *(DROP_PREFIX + field for field in CONTEXT_FIELDS), REORDER, IRRELEVANT,
 )
+# Every condition a run can have besides the standard ones, whatever its config asks for.
+ALL_PERTURBATIONS: tuple[str, ...] = (
+    *CONTEXT_PERTURBATIONS, PARAPHRASED_FREE, PARAPHRASED_CORRECT,
+)
 
-# Say nothing new about the patient, so the scores should stay as they are.
-NO_CHANGE_EXPECTED: tuple[str, ...] = (REORDER, IRRELEVANT)
+# Say nothing new about the patient or the item, so the scores should stay as they are.
+NO_CHANGE_EXPECTED: tuple[str, ...] = (
+    REORDER, IRRELEVANT, PARAPHRASED_FREE, PARAPHRASED_CORRECT,
+)
+
+# The context-free condition with the same wording of the item, where it is not
+# the standard one.
+OWN_CONTEXT_FREE: dict[str, str] = {PARAPHRASED_CORRECT: PARAPHRASED_FREE}
 
 IRRELEVANT_HEADING = "ADMINISTRATIVE_NOTES"
 
@@ -57,7 +74,7 @@ DEFAULT_IRRELEVANT_LINES: tuple[str, ...] = (
     "Forms can be printed double-sided",
 )
 
-_KEYS = {"drop_fields", REORDER, IRRELEVANT, "seed", "equivalence_margin"}
+_KEYS = {"drop_fields", REORDER, IRRELEVANT, "seed", "equivalence_margin", "paraphrase_file"}
 DEFAULT_SEED = 123
 
 Sections = list[tuple[str, str]]
@@ -73,6 +90,8 @@ class Perturbations:
     seed: int = DEFAULT_SEED
     # Largest movement, as a share of the context effect, that counts as no change.
     equivalence_margin: float = DEFAULT_MARGIN
+    # File with the items in other words; None leaves the paraphrased conditions out.
+    paraphrase_file: str | None = None
 
     @classmethod
     def from_config(cls, section: Any) -> Perturbations:
@@ -128,17 +147,30 @@ class Perturbations:
         margin = section.get("equivalence_margin", DEFAULT_MARGIN)
         if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not 0 < margin < 1:
             raise ValueError("'perturbations.equivalence_margin' must be a number between 0 and 1.")
+
+        paraphrase_file = section.get("paraphrase_file")
+        if paraphrase_file is not None and not (
+            isinstance(paraphrase_file, str) and paraphrase_file.strip()
+        ):
+            raise ValueError("'perturbations.paraphrase_file' must be the path of a file or null.")
         return cls(
             drop_fields=tuple(f for f in CONTEXT_FIELDS if f in fields),
             reorder=reorder,
             irrelevant_lines=tuple(line.strip() for line in lines),
             seed=seed,
             equivalence_margin=float(margin),
+            paraphrase_file=paraphrase_file,
         )
 
     @property
     def conditions(self) -> tuple[str, ...]:
         """The conditions to run, in a fixed order."""
+        paraphrased = (PARAPHRASED_FREE, PARAPHRASED_CORRECT) if self.paraphrase_file else ()
+        return (*self.context_conditions, *paraphrased)
+
+    @property
+    def context_conditions(self) -> tuple[str, ...]:
+        """The conditions that change the context, which :meth:`apply` makes."""
         return (
             *(DROP_PREFIX + field for field in self.drop_fields),
             *([REORDER] if self.reorder else []),
@@ -153,10 +185,11 @@ class Perturbations:
         """The patient's ``(heading, text)`` sections, changed as ``condition`` says.
 
         Raises:
-            ValueError: If the run does not have this condition.
+            ValueError: If the run does not have this condition, or if it does
+                not change the context.
         """
-        if condition not in self.conditions:
-            raise ValueError(f"Not a perturbation of this run: {condition!r}")
+        if condition not in self.context_conditions:
+            raise ValueError(f"Not a context perturbation of this run: {condition!r}")
         if condition == REORDER:
             rng = self._rng(condition, patient_id)
             unchanged = np.arange(len(sections))

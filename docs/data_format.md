@@ -20,6 +20,7 @@ Observers work in fixed groups (two per patient by default). Their labels are av
 | `dataset.xlsx` | `dataset_path` / `DIR_DATASET` | yes |
 | `patient_summaries.json` | `patient_summaries_path` / `DIR_CONTEXT` | yes for Track 3; Track 1 Stage 2 only |
 | `mapping.json` | — / `DIR_JSON_MAP` | Track 1 preprocessing only |
+| paraphrases (`.csv` or `.xlsx`) | `perturbations.paraphrase_file` (Track 3, not under `data:`) | only to score paraphrased items |
 
 ### `dataset.xlsx`
 
@@ -73,6 +74,31 @@ Maps a canonical item string to the raw variants that appear in the workbook, so
 ```json
 { "lisinopril 10 mg tablet": ["Lisinopril 10 mg tablet", "Lisinopril 10mg tab"] }
 ```
+
+### Paraphrases
+
+Optional, for Track 3's paraphrased conditions ([`methodology.md`](methodology.md#paraphrased-items)). One row per distinct item, as `.xlsx` or as `.csv` in UTF-8:
+
+| Column | Meaning |
+|--------|---------|
+| `item_text` | The item as it is in `dataset.xlsx` |
+| `paraphrase` | The same item in other words, or empty to leave the item out |
+
+Other columns are ignored, so there is room for a reviewer's comments. This writes a file with the items filled in:
+
+```bash
+python scripts/make_paraphrase_file.py --config configs/reasoning_config.yaml --out paraphrases.xlsx
+```
+
+The results are only as good as the paraphrases. The program cannot tell whether one keeps the meaning, so have a clinician check each against its item:
+
+- Keep every clinical fact: values, units, doses, results, and how certain the item is.
+- Add nothing. An interpretation ("high, suggests liver disease") or the name of a class changes what there is to judge.
+- If an item has no good paraphrase, leave it empty.
+
+A run stops before any model call if the file lists an item twice, if a paraphrase is the item itself, or if a paraphrase appears word for word in the patient's context (the check items get too). It warns about items without a paraphrase, items that are not in the dataset, and different items with the same paraphrase.
+
+`examples/synthetic/paraphrases.csv` covers the example dataset. A language model wrote it and no clinician has checked it; it only shows the format.
 
 ## Label space
 

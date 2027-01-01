@@ -1,4 +1,4 @@
-"""How far perturbed contexts move a model's scores (#2).
+"""How far perturbed contexts and paraphrased items move a model's scores (#2).
 
 A perturbation is the patient's own context changed in one way (see
 ``tracks/reasoning/perturbations.py``). For each one this module compares the
@@ -22,9 +22,18 @@ context, with the CI and the studentized swap test of
 :mod:`shared.evaluation.run_comparison`. ``alignment_p_holm`` is Holm-adjusted
 over the perturbations.
 
+Paraphrased items. Here the item changes and not the context, and there are two
+conditions: one without context and one with the correct patient's. Each is
+compared with the standard condition that differs from it only in the wording
+(``compared_with``), and both are read against the same context effect. The one
+without context is no shift, so it has no alignment. For the other, the shift is
+taken from the paraphrased item without context (``own_context_free``), so that
+what the wording alone does is not counted as an effect of the context.
+
 Rows. Only rows scored context-free, with the correct and with the perturbed
 context. Items whose context a perturbation leaves as it was are not scored, so
-each perturbation is analysed on the patients whose context it changed.
+each perturbation is analysed on the patients whose context it changed. Rows of
+a paraphrased item with context must also be scored without.
 
 Canonical path: shared/evaluation/perturbation_analysis.py
 """
@@ -43,6 +52,10 @@ from shared.evaluation.run_comparison import compare_runs, holm
 DEFAULT_MARGIN = 0.2
 
 _NAN = float("nan")
+_ALIGNMENT = (
+    "alignment_correct", "alignment_perturbed", "alignment_difference",
+    "alignment_ci_lower", "alignment_ci_upper", "alignment_p_value",
+)
 
 
 def movement_ratio(
@@ -80,46 +93,37 @@ def _analyze_one(
     cf: np.ndarray,
     cc: np.ndarray,
     perturbed: np.ndarray,
+    perturbed_cf: np.ndarray | None,
     delta_reference: np.ndarray,
     alpha: float,
     **resampling: int,
 ) -> dict[str, Any]:
-    """One perturbation, on the rows scored in all three conditions."""
-    keep = ~np.isnan(np.hstack([cf, cc, perturbed])).any(axis=1)
+    """One perturbation, on the rows scored in all its conditions.
+
+    ``perturbed_cf`` is what the perturbed scores shift from. None means that
+    they have no context themselves and are compared with ``cf``.
+    """
+    used = [cf, cc, perturbed] + ([] if perturbed_cf is None else [perturbed_cf])
+    keep = ~np.isnan(np.hstack(used)).any(axis=1)
     if not keep.any():
         return {
             "n_patients": 0, "n_rows": 0,
             **dict.fromkeys((
                 "movement", "context_effect", "movement_ratio", "ratio_ci_lower", "ratio_ci_upper",
-                "alignment_correct", "alignment_perturbed", "alignment_difference",
-                "alignment_ci_lower", "alignment_ci_upper", "alignment_p_value",
+                *_ALIGNMENT,
             ), _NAN),
         }
     cf, cc, perturbed = cf[keep], cc[keep], perturbed[keep]
     pids = patient_ids[keep]
     patients, cluster = np.unique(pids, return_inverse=True)
-    moved, effect = np.abs(perturbed - cc), np.abs(cc - cf)
+    moved, effect = np.abs(perturbed - (cf if perturbed_cf is None else cc)), np.abs(cc - cf)
     ratio, lo, hi = movement_ratio(
         np.bincount(cluster, weights=moved.sum(axis=1)),
         np.bincount(cluster, weights=effect.sum(axis=1)),
         alpha,
     )
 
-    # Two runs that differ only in their context. Alignment does not use the
-    # shuffled scores; the context-free ones stand in so that every row counts.
-    def run(scores: np.ndarray) -> EndpointData:
-        return EndpointData(
-            patient_ids=pids, context_free=cf, correct_context=scores, shuffled_context=cf,
-            delta_reference=delta_reference[keep],
-        )
-
-    compared = compare_runs(
-        {"correct": run(cc), "perturbed": run(perturbed)}, alpha=alpha, **resampling
-    )
-    name = "directional_alignment"
-    rate = {r["run"]: r["estimate"] for r in compared["estimates"] if r["endpoint"] == name}
-    diff = next(r for r in compared["differences"] if r["endpoint"] == name)
-    return {
+    result = {
         "n_patients": len(patients),
         "n_rows": len(pids),
         "movement": float(moved.mean()),
@@ -127,13 +131,30 @@ def _analyze_one(
         "movement_ratio": ratio,
         "ratio_ci_lower": lo,
         "ratio_ci_upper": hi,
-        "alignment_correct": rate["correct"],
-        "alignment_perturbed": rate["perturbed"],
-        "alignment_difference": diff["difference"],
-        "alignment_ci_lower": diff["ci_lower"],
-        "alignment_ci_upper": diff["ci_upper"],
-        "alignment_p_value": diff["p_value"],
+        **dict.fromkeys(_ALIGNMENT, _NAN),
     }
+    if perturbed_cf is None:
+        return result
+
+    # Two runs that differ only in their input. Alignment does not use the
+    # shuffled scores; the context-free ones stand in so that every row counts.
+    def run(free: np.ndarray, scores: np.ndarray) -> EndpointData:
+        return EndpointData(
+            patient_ids=pids, context_free=free, correct_context=scores, shuffled_context=free,
+            delta_reference=delta_reference[keep],
+        )
+
+    compared = compare_runs(
+        {"correct": run(cf, cc), "perturbed": run(perturbed_cf[keep], perturbed)},
+        alpha=alpha, **resampling,
+    )
+    name = "directional_alignment"
+    rate = {r["run"]: r["estimate"] for r in compared["estimates"] if r["endpoint"] == name}
+    diff = next(r for r in compared["differences"] if r["endpoint"] == name)
+    return result | dict(zip(_ALIGNMENT, (
+        rate["correct"], rate["perturbed"], diff["difference"],
+        diff["ci_lower"], diff["ci_upper"], diff["p_value"],
+    ), strict=True))
 
 
 def analyze_perturbations(
@@ -144,19 +165,24 @@ def analyze_perturbations(
     delta_reference: np.ndarray,
     *,
     no_change_expected: Collection[str] = (),
+    own_context_free: Mapping[str, str] | None = None,
     margin: float = DEFAULT_MARGIN,
     n_bootstrap: int = 1000,
     n_permutations: int = 10_000,
     alpha: float = 0.05,
     seed: int = 42,
 ) -> list[dict[str, Any]]:
-    """Compare every perturbed condition with the correct context.
+    """Compare every perturbed condition with the standard one it was made from.
 
     Args:
         context_free, correct_context, delta_reference: ``(N, C)`` arrays.
         perturbed: ``{condition: (N, C) scores}``, NaN where not scored.
         no_change_expected: The conditions that should leave the scores as they
             are; only these get a ``within_margin``.
+        own_context_free: ``{condition: context-free condition}`` for conditions
+            that change the item. Both are keys of ``perturbed``. The second is
+            compared with ``context_free``; every other condition is compared
+            with ``correct_context``.
         margin: The largest movement ratio that counts as no change.
 
     Returns:
@@ -168,16 +194,25 @@ def analyze_perturbations(
     cf, cc, reference = (
         np.asarray(x, dtype=float) for x in (context_free, correct_context, delta_reference)
     )
+    own = dict(own_context_free or {})
     records = []
     for condition, scores in perturbed.items():
+        without_context = condition in own.values()
+        if without_context:
+            perturbed_cf = None
+        elif condition in own:
+            perturbed_cf = np.asarray(perturbed[own[condition]], dtype=float)
+        else:
+            perturbed_cf = cf
         result = _analyze_one(
-            pids, cf, cc, np.asarray(scores, dtype=float), reference, alpha,
+            pids, cf, cc, np.asarray(scores, dtype=float), perturbed_cf, reference, alpha,
             n_bootstrap=n_bootstrap, n_permutations=n_permutations, seed=seed,
         )
         expected_none = condition in no_change_expected
         upper = result["ratio_ci_upper"]
         records.append({
             "condition": condition,
+            "compared_with": "context_free" if without_context else "correct_context",
             "expected": "no change" if expected_none else "change",
             **result,
             "margin": margin if expected_none else _NAN,

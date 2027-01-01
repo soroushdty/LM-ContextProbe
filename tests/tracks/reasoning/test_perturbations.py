@@ -19,8 +19,10 @@ from tracks.reasoning import run_reasoning
 from tracks.reasoning.config_loader import ConfigError, load_config
 from tracks.reasoning.context_builder import ContextBuilder, LabelLeakageError
 from tracks.reasoning.llm_client import LLMClient
+from tracks.reasoning.paraphrases import read_paraphrases
 from tracks.reasoning.perturbations import (
     ALL_PERTURBATIONS,
+    CONTEXT_PERTURBATIONS,
     DEFAULT_IRRELEVANT_LINES,
     IRRELEVANT_HEADING,
     Perturbations,
@@ -29,6 +31,7 @@ from tracks.reasoning.perturbations import (
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 MODEL = "some/model"
 ALL_ON = {"drop_fields": "all", "reorder_fields": True, "irrelevant_text": True}
+PARAPHRASED = ("paraphrased_context_free", "paraphrased_correct_context")
 
 RECORD = {field: [f"{field} one", f"{field} two"] for field in CONTEXT_FIELDS}
 SECTIONS = PairedContextContextAdapter.context_sections(RECORD)
@@ -38,7 +41,9 @@ SECTIONS = PairedContextContextAdapter.context_sections(RECORD)
 
 
 def test_all_perturbations_are_known_conditions():
-    assert Perturbations.from_config(ALL_ON).conditions == ALL_PERTURBATIONS
+    assert Perturbations.from_config(ALL_ON).conditions == CONTEXT_PERTURBATIONS
+    with_items = Perturbations.from_config({**ALL_ON, "paraphrase_file": "p.csv"})
+    assert with_items.conditions == ALL_PERTURBATIONS == (*CONTEXT_PERTURBATIONS, *PARAPHRASED)
     assert Perturbations.from_config(None).conditions == ()
     assert Perturbations.from_config({}).conditions == ()
 
@@ -91,6 +96,8 @@ def test_draws_depend_on_the_seed_and_patient_only(condition):
 def test_apply_refuses_a_condition_the_run_does_not_have():
     with pytest.raises(ValueError, match="drop_labs"):
         Perturbations.from_config({"reorder_fields": True}).apply("drop_labs", "1", SECTIONS)
+    with pytest.raises(ValueError, match="paraphrased_correct_context"):
+        Perturbations.from_config({"paraphrase_file": "p.csv"}).apply(PARAPHRASED[1], "1", SECTIONS)
 
 
 def test_added_text_is_checked_for_the_item():
@@ -119,6 +126,8 @@ def test_default_lines_do_not_name_a_class():
     ({"irrelevant_text": ["ok", " "]}, "non-empty lines"),
     ({"seed": -1}, "seed"),
     ({"seed": True}, "seed"),
+    ({"paraphrase_file": ""}, "path of a file"),
+    ({"paraphrase_file": True}, "path of a file"),
     ({"equivalence_margin": 0}, "between 0 and 1"),
     ({"equivalence_margin": 20}, "between 0 and 1"),
     ({"equivalence_margin": True}, "between 0 and 1"),
@@ -194,7 +203,7 @@ def test_run_scores_every_perturbed_context(run):
     folder, calls = run(ALL_ON)
     assert len(calls) == 30 * 13
     scores = _scores(folder)
-    assert set(scores) == {"context_free", "correct_context", "shuffled_context", *ALL_PERTURBATIONS}
+    assert set(scores) == {"context_free", "correct_context", "shuffled_context", *CONTEXT_PERTURBATIONS}
     for df in scores.values():
         pd.testing.assert_frame_equal(
             df[["patient_id", "item_text"]], scores["correct_context"][["patient_id", "item_text"]])
@@ -204,14 +213,14 @@ def test_run_scores_every_perturbed_context(run):
         correct = prompts[("correct_context", pid, item)]
         if condition == "drop_summary":
             assert prompt == correct.replace(run.summaries[pid]["summary"], "")
-        if condition in ALL_PERTURBATIONS:
+        if condition in CONTEXT_PERTURBATIONS:
             assert prompt != correct and f"ITEM: {item}\n" in prompt
 
     index = json.loads((folder / "artifact_index.json").read_text())
-    for condition in ALL_PERTURBATIONS:
+    for condition in CONTEXT_PERTURBATIONS:
         assert (folder / index[f"track3.scores.{condition}"]).exists()
     manifest = json.loads((folder / "run_manifest.json").read_text())
-    assert manifest["perturbed_conditions"] == list(ALL_PERTURBATIONS)
+    assert manifest["perturbed_conditions"] == list(CONTEXT_PERTURBATIONS)
     table = pd.read_csv(folder / index["track3.perturbation_map"])
     assert len(table) == 6 * 10 and table["changed"].all()
     row = table[table["condition"] == "drop_labs"].iloc[0]
@@ -222,7 +231,7 @@ def test_run_compares_the_perturbed_scores_with_the_correct_context(run):
     folder, _ = run({**ALL_ON, "equivalence_margin": 0.3})
     index = json.loads((folder / "artifact_index.json").read_text())
     table = pd.read_csv(folder / index["track3.perturbation_analysis"]).set_index("condition")
-    assert list(table.index) == list(ALL_PERTURBATIONS)
+    assert list(table.index) == list(CONTEXT_PERTURBATIONS)
     assert set(table.index[table["expected"] == "no change"]) == {"reorder_fields", "irrelevant_text"}
     assert set(table["margin"].dropna()) == {0.3}
     assert (table["n_rows"] == 30).all() and (table["n_patients"] == 6).all()
@@ -234,7 +243,7 @@ def test_run_compares_the_perturbed_scores_with_the_correct_context(run):
     assert table.loc["drop_labs", "movement_ratio"] == pytest.approx(moved / effect)
 
     report = (folder / index["track3.hypothesis_summary"]).read_text()
-    assert "### Perturbed Contexts" in report and "lies below 0.3" in report
+    assert "### Perturbations" in report and "lies below 0.3" in report
 
 
 def test_answers_are_cached_and_left_out_when_not_asked_for(run):
@@ -280,3 +289,93 @@ def test_leaking_text_stops_the_run_before_any_call(run):
     item = _scores(folder)["context_free"]["item_text"].iloc[0]
     _, calls = run({"irrelevant_text": [f"Ask about {item}"]}, expect=1)
     assert calls == []
+
+
+# --- paraphrased items -------------------------------------------------------
+
+EXAMPLE = _REPO_ROOT / "examples/synthetic/paraphrases.csv"
+
+
+def _write(path: Path, rows: dict[str, str]) -> Path:
+    pd.DataFrame(rows.items(), columns=["item_text", "paraphrase"]).to_csv(path, index=False)
+    return path
+
+
+def _log(folder: Path) -> str:
+    return (folder / "log.txt").read_text()
+
+
+def test_run_scores_the_paraphrased_items(run):
+    folder, calls = run({**ALL_ON, "paraphrase_file": str(EXAMPLE)})
+    assert len(calls) == 30 * 15
+    texts = read_paraphrases(EXAMPLE)
+    prompts = {(c["condition"], c["patient_id"], c["item_text"]): c["prompt"] for c in calls}
+    for (condition, pid, item), prompt in prompts.items():
+        if condition in PARAPHRASED:
+            original = prompts[(condition.removeprefix("paraphrased_"), pid, item)]
+            assert prompt == original.replace(f"ITEM: {item}\n", f"ITEM: {texts[item]}\n") != original
+
+    scores = _scores(folder)
+    for condition in PARAPHRASED:
+        # Rows keep the dataset's item, so they match the other files.
+        pd.testing.assert_frame_equal(
+            scores[condition][["patient_id", "item_text"]],
+            scores["correct_context"][["patient_id", "item_text"]])
+
+    index = json.loads((folder / "artifact_index.json").read_text())
+    used = pd.read_csv(folder / index["track3.paraphrases"]).set_index("item_text")["paraphrase"]
+    assert used.to_dict() == texts
+    manifest = json.loads((folder / "run_manifest.json").read_text())
+    assert manifest["perturbed_conditions"] == list(ALL_PERTURBATIONS)
+    # The map is about contexts, which a paraphrase leaves as they are.
+    contexts = pd.read_csv(folder / index["track3.perturbation_map"])
+    assert set(contexts["condition"]) == set(CONTEXT_PERTURBATIONS)
+
+    table = pd.read_csv(folder / index["track3.perturbation_analysis"]).set_index("condition")
+    assert list(table.index) == list(ALL_PERTURBATIONS)
+    assert (table.loc[list(PARAPHRASED), "expected"] == "no change").all()
+    assert table["compared_with"].to_dict() == {
+        c: "context_free" if c == PARAPHRASED[0] else "correct_context" for c in ALL_PERTURBATIONS}
+    values = {c: df[DEFAULT_LABEL_SPACE.keys()].astype(float) for c, df in scores.items()}
+    effect = (values["correct_context"] - values["context_free"]).abs().to_numpy().mean()
+    for condition in PARAPHRASED:
+        original = values[condition.removeprefix("paraphrased_")]
+        moved = (values[condition] - original).abs().to_numpy().mean()
+        assert table.loc[condition, "movement_ratio"] == pytest.approx(moved / effect)
+
+
+def test_an_item_without_a_paraphrase_is_left_out(run, tmp_path):
+    path = _write(tmp_path / "p.csv", {
+        "Insomnia disorder": "Trouble sleeping", "Lives alone": "", "Not in the data": "Absent"})
+    folder, calls = run({"paraphrase_file": str(path)})
+    asked = {(c["patient_id"], c["item_text"]) for c in calls if c["condition"] in PARAPHRASED}
+    assert asked == {("3", "Insomnia disorder"), ("6", "Insomnia disorder")}
+    assert len(calls) == 30 * 3 + 4
+    log = _log(folder)
+    assert "28 of 29 items have no paraphrase" in log and "'Not in the data'" in log
+    assert not (folder / "perturbation_map.csv").exists()
+    analysis = pd.read_csv(next((folder / "reports").rglob("perturbation_analysis.csv")))
+    assert analysis["n_rows"].tolist() == [2, 2]
+
+    # Only a changed paraphrase is asked again.
+    _write(path, {"Insomnia disorder": "Poor sleep", "Lives alone": "Nobody else at home"})
+    _, calls = run({"paraphrase_file": str(path)})
+    assert len(calls) == 6
+    # Without the file, the cached answers are not reported.
+    folder, calls = run(None)
+    assert calls == [] and not set(_scores(folder)) & set(PARAPHRASED)
+    assert not (folder / "paraphrases.csv").exists()
+
+
+@pytest.mark.parametrize("rows, message", [
+    (None, "not found"),
+    ({"Not in the data": "Absent"}, "no paraphrase for any item"),
+    # Patient 1's context says this, so it would give the item away.
+    ({"Lives alone": "peer support"}, "peer support"),
+])
+def test_an_unusable_file_stops_the_run_before_any_call(run, tmp_path, rows, message):
+    path = tmp_path / "p.csv"
+    if rows is not None:
+        _write(path, rows)
+    folder, calls = run({"paraphrase_file": str(path)}, expect=1)
+    assert calls == [] and message in _log(folder)
