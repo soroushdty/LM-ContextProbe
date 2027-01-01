@@ -126,6 +126,10 @@ class ReportGenerator:
         Optional endpoint name → old hypothesis number (e.g.
         ``{"context_sensitivity": "H1"}``), shown in headings as
         "(formerly H1)".
+    perturbation_results:
+        Optional records of
+        :func:`shared.evaluation.perturbation_analysis.analyze_perturbations`.
+        With them the report gets a section on the perturbed contexts.
     """
 
     def __init__(
@@ -144,6 +148,7 @@ class ReportGenerator:
         label_space: LabelSpace | None = None,
         category_type: str = "privacy",
         legacy_aliases: dict[str, str] | None = None,
+        perturbation_results: list[dict[str, Any]] | None = None,
     ) -> None:
         self._h1 = h1_result
         self._h2 = h2_result
@@ -165,6 +170,7 @@ class ReportGenerator:
         self._is_dry_run = is_dry_run
         self._n_context_entities = n_context_entities
         self._n_task_pairs = n_task_pairs
+        self._perturbations = perturbation_results or []
 
     # ------------------------------------------------------------------
     # Public API
@@ -314,6 +320,8 @@ class ReportGenerator:
             self._subsection_h3(),
             self._subsection_h4(),
         ]
+        if self._perturbations:
+            parts.append(self._subsection_perturbations())
         return "\n\n".join(parts)
 
     def _subsection_h1(self) -> str:
@@ -476,6 +484,52 @@ class ReportGenerator:
             f"the model moves):** {mean_diff}",
         ]
 
+        return "\n".join(lines)
+
+    def _subsection_perturbations(self) -> str:
+        margins = {r["margin"] for r in self._perturbations if r["expected"] == "no change"}
+        lines = [
+            "### Perturbed Contexts\n",
+            "The correct patient's context, changed in one way. **Movement** is the mean "
+            "absolute difference from the correct-context scores, as a share of the "
+            "context effect (mean |Delta_LLM_Correct|) on the same cells: 1 means that "
+            "the change moves the scores as far as adding the context did. Each row "
+            "covers the patients whose context the perturbation changed.\n",
+            "| Perturbation | Patients | Pairs | Expected | Movement / context effect | 95% CI | No change shown? |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        verdicts = {True: "yes", False: "no", None: "—"}
+        for r in self._perturbations:
+            lines.append(
+                f"| {r['condition']} | {r['n_patients']} | {r['n_rows']} | {r['expected']} "
+                f"| {_fmt(r['movement_ratio'])} "
+                f"| {_fmt_ci(r['ratio_ci_lower'], r['ratio_ci_upper'])} "
+                f"| {verdicts[r['within_margin']]} |"
+            )
+        if margins:
+            lines.append(
+                f"\n\"No change\" is shown when the whole interval lies below {max(margins):g}. "
+                "\"No\" means that it was not shown, not that the perturbation matters: with "
+                "few patients the interval is wide."
+            )
+        lines += [
+            "\n**Sign agreement with the reference**, with the correct and with the "
+            "perturbed context (two-sided paired swap test; the last column is "
+            "Holm-adjusted over the perturbations):\n",
+            "| Perturbation | Correct | Perturbed | Difference | 95% CI | p-value | Adjusted p |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for r in self._perturbations:
+            lines.append(
+                f"| {r['condition']} | {_fmt(r['alignment_correct'])} "
+                f"| {_fmt(r['alignment_perturbed'])} | {_fmt(r['alignment_difference'])} "
+                f"| {_fmt_ci(r['alignment_ci_lower'], r['alignment_ci_upper'])} "
+                f"| {_fmt_p(r['alignment_p_value'])} | {_fmt_p(r['alignment_p_holm'])} |"
+            )
+        lines.append(
+            "\nWhat a dropped field said may still be in another field, so a small "
+            "movement does not show that its content is ignored."
+        )
         return "\n".join(lines)
 
     # --- Summary Table ------------------------------------------------

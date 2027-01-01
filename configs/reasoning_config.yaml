@@ -57,6 +57,9 @@ n_permutations: 10000
 #                           # or your own list of lines, which must not touch on any
 #                           # of the classes
 #   seed: 123               # order and place of the added section, per patient
+#   equivalence_margin: 0.2 # reordering and irrelevant text count as changing
+#                           # nothing if they move the scores by less than this share
+#                           # of the context effect; set it before seeing results
 perturbations: null
 
 # Label leakage checking: set to true to skip validation (useful for datasets with known leakage issues)
