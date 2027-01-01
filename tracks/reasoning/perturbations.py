@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 
 from adapters.paired_context.context_adapter import CONTEXT_FIELDS
+from shared.evaluation.perturbation_analysis import DEFAULT_MARGIN
 
 DROP_PREFIX = "drop_"
 REORDER = "reorder_fields"
@@ -41,6 +42,9 @@ IRRELEVANT = "irrelevant_text"
 ALL_PERTURBATIONS: tuple[str, ...] = (
     *(DROP_PREFIX + field for field in CONTEXT_FIELDS), REORDER, IRRELEVANT,
 )
+
+# Say nothing new about the patient, so the scores should stay as they are.
+NO_CHANGE_EXPECTED: tuple[str, ...] = (REORDER, IRRELEVANT)
 
 IRRELEVANT_HEADING = "ADMINISTRATIVE_NOTES"
 
@@ -53,7 +57,7 @@ DEFAULT_IRRELEVANT_LINES: tuple[str, ...] = (
     "Forms can be printed double-sided",
 )
 
-_KEYS = {"drop_fields", REORDER, IRRELEVANT, "seed"}
+_KEYS = {"drop_fields", REORDER, IRRELEVANT, "seed", "equivalence_margin"}
 DEFAULT_SEED = 123
 
 Sections = list[tuple[str, str]]
@@ -67,6 +71,8 @@ class Perturbations:
     reorder: bool = False
     irrelevant_lines: tuple[str, ...] = ()
     seed: int = DEFAULT_SEED
+    # Largest movement, as a share of the context effect, that counts as no change.
+    equivalence_margin: float = DEFAULT_MARGIN
 
     @classmethod
     def from_config(cls, section: Any) -> Perturbations:
@@ -118,11 +124,16 @@ class Perturbations:
         seed = section.get("seed", DEFAULT_SEED)
         if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
             raise ValueError("'perturbations.seed' must be a non-negative integer.")
+
+        margin = section.get("equivalence_margin", DEFAULT_MARGIN)
+        if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not 0 < margin < 1:
+            raise ValueError("'perturbations.equivalence_margin' must be a number between 0 and 1.")
         return cls(
             drop_fields=tuple(f for f in CONTEXT_FIELDS if f in fields),
             reorder=reorder,
             irrelevant_lines=tuple(line.strip() for line in lines),
             seed=seed,
+            equivalence_margin=float(margin),
         )
 
     @property

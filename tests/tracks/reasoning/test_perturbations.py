@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -13,6 +14,7 @@ from adapters.paired_context.context_adapter import (
     CONTEXT_FIELDS,
     PairedContextContextAdapter,
 )
+from shared.label_space import DEFAULT_LABEL_SPACE
 from tracks.reasoning import run_reasoning
 from tracks.reasoning.config_loader import ConfigError, load_config
 from tracks.reasoning.context_builder import ContextBuilder, LabelLeakageError
@@ -101,8 +103,6 @@ def test_added_text_is_checked_for_the_item():
 
 
 def test_default_lines_do_not_name_a_class():
-    from shared.label_space import DEFAULT_LABEL_SPACE
-
     text = " ".join(DEFAULT_IRRELEVANT_LINES).lower()
     for dim in DEFAULT_LABEL_SPACE:
         assert dim.display_name.lower() not in text
@@ -119,6 +119,10 @@ def test_default_lines_do_not_name_a_class():
     ({"irrelevant_text": ["ok", " "]}, "non-empty lines"),
     ({"seed": -1}, "seed"),
     ({"seed": True}, "seed"),
+    ({"equivalence_margin": 0}, "between 0 and 1"),
+    ({"equivalence_margin": 20}, "between 0 and 1"),
+    ({"equivalence_margin": True}, "between 0 and 1"),
+    ({"equivalence_margin": "0.2"}, "between 0 and 1"),
 ])
 def test_wrong_config_is_refused(section, message, tmp_path):
     with pytest.raises(ValueError, match=message):
@@ -148,6 +152,10 @@ def run(tmp_path, monkeypatch):
                 item["condition"], item["patient_id"], item["item_text"], "2026-01-01T00:00:00Z",
             )
             response.backend = self._cfg["backend"]
+            # Scores that differ between prompts, always the same for one prompt.
+            draws = np.random.default_rng(int(response.prompt_hash[:8], 16)).integers(0, 21, 10)
+            response.raw_text = json.dumps(
+                {k: d / 20 for k, d in zip(DEFAULT_LABEL_SPACE.keys(), draws, strict=True)})
             out.append(response)
         return out
 
@@ -210,6 +218,25 @@ def test_run_scores_every_perturbed_context(run):
     assert row["sections"].split() == [f for f in CONTEXT_FIELDS if f != "labs"]
 
 
+def test_run_compares_the_perturbed_scores_with_the_correct_context(run):
+    folder, _ = run({**ALL_ON, "equivalence_margin": 0.3})
+    index = json.loads((folder / "artifact_index.json").read_text())
+    table = pd.read_csv(folder / index["track3.perturbation_analysis"]).set_index("condition")
+    assert list(table.index) == list(ALL_PERTURBATIONS)
+    assert set(table.index[table["expected"] == "no change"]) == {"reorder_fields", "irrelevant_text"}
+    assert set(table["margin"].dropna()) == {0.3}
+    assert (table["n_rows"] == 30).all() and (table["n_patients"] == 6).all()
+
+    scores = _scores(folder)
+    values = {c: df[DEFAULT_LABEL_SPACE.keys()].astype(float) for c, df in scores.items()}
+    moved = (values["drop_labs"] - values["correct_context"]).abs().to_numpy().mean()
+    effect = (values["correct_context"] - values["context_free"]).abs().to_numpy().mean()
+    assert table.loc["drop_labs", "movement_ratio"] == pytest.approx(moved / effect)
+
+    report = (folder / index["track3.hypothesis_summary"]).read_text()
+    assert "### Perturbed Contexts" in report and "lies below 0.3" in report
+
+
 def test_answers_are_cached_and_left_out_when_not_asked_for(run):
     run(ALL_ON)
     folder, calls = run({"reorder_fields": True})
@@ -223,6 +250,8 @@ def test_answers_are_cached_and_left_out_when_not_asked_for(run):
     slug = LLMClient.model_id_slug(MODEL)
     assert pd.read_csv(folder / "scores" / slug / "errors.csv").empty
     assert not (folder / "perturbation_map.csv").exists()
+    assert not (folder / "reports" / slug / "perturbation_analysis.csv").exists()
+    assert "Perturbed" not in (folder / "reports" / slug / "analysis_report.md").read_text()
 
     # Another seed changes the prompt, so the cached answer is not used.
     _, calls = run({"irrelevant_text": True, "seed": 9})
@@ -239,6 +268,8 @@ def test_empty_field_is_not_scored_again(run):
     scores = _scores(folder)
     assert set(scores["drop_labs"]["patient_id"]) == {"1", "3", "4", "5", "6"}
     assert "2" in set(scores["correct_context"]["patient_id"])
+    analysis = pd.read_csv(next((folder / "reports").rglob("perturbation_analysis.csv")))
+    assert analysis["n_patients"].tolist() == [5]
     table = pd.read_csv(folder / "perturbation_map.csv", dtype={"patient_id": str})
     assert table.set_index("patient_id")["changed"].to_dict() == {
         str(i): i != 2 for i in range(1, 7)}

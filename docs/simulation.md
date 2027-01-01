@@ -13,6 +13,7 @@ python scripts/simulate_endpoints.py --figures-only --out output/simulation
 python scripts/compare_candidate_tests.py --out output/candidate_tests # alternatives not adopted, ~27 min on 16 cores
 python scripts/compare_ci_methods.py --out output/ci_methods           # CI methods compared for #41, ~2 min on 16 cores
 python scripts/simulate_dataset_comparison.py --out output/dataset_comparison  # comparing two datasets (#6), ~2 min on 16 cores
+python scripts/simulate_perturbations.py --out output/perturbations    # perturbed contexts (#2), ~4 min on 16 cores
 ```
 
 The run on this page used seed 2026 and took 117 minutes on 16 cores. New designs are added at the end of the grid, so every design of an earlier version of this page has the same replicates, and every test that did not change gives exactly the same rejection rates. Compared with the run for #40, only these changed:
@@ -350,6 +351,39 @@ Power, by number of patients:
 With six patients, of the differences in directional alignment and context specificity only the largest was found reliably. With three runs the Holm-adjusted p-value cannot go below 0.094 at six patients, so no pair can be significant after adjustment.
 
 Real runs of one model may have correlated errors, which this simulation leaves out.
+
+### Perturbed contexts
+
+`scripts/simulate_perturbations.py` ([#2](https://github.com/soroushdty/LM-ContextProbe/issues/2)) checks the analysis of perturbed contexts (`shared/evaluation/perturbation_analysis.py`; see [`methodology.md`](methodology.md#perturbed-contexts)). A simulated model with `aligned` shifts (*d* = 0.5) scores 20 items per patient, and the perturbed scores are made from its correct-context scores. There are 2,000 replicates per case. Results are in [`simulation/perturbations/`](simulation/perturbations/).
+
+**Showing "no change".** The perturbation adds noise, set so that the true movement ratio is known. The table gives how often "no change" is shown with the default margin of 0.2. At a true ratio of 0.2 that is the false-positive rate; below it, the power.
+
+| How the noise is spread | True ratio | 6 | 10 | 20 | 40 | CI coverage |
+|---|---|---|---|---|---|---|
+| Same for every patient | 0.20 | 0.020 | 0.026 | 0.027 | 0.024 | 0.944–0.955 |
+|  | 0.15 | 0.94 | 1.00 | 1.00 | 1.00 | 0.944–0.953 |
+|  | 0.10 | 1.00 | 1.00 | 1.00 | 1.00 | 0.946–0.957 |
+| Only 10% of items move | 0.20 | 0.020 | 0.023 | 0.023 | 0.012 | 0.944–0.958 |
+|  | 0.15 | 0.09 | 0.15 | 0.34 | 0.66 | 0.946–0.958 |
+|  | 0.10 | 0.46 | 0.81 | 0.99 | 1.00 | 0.947–0.962 |
+| Uneven over patients (log SD 0.5) | 0.20 | 0.060 | 0.051 | 0.051 | 0.040 | 0.929–0.937 |
+|  | 0.15 | 0.27 | 0.40 | 0.64 | 0.88 | 0.928–0.940 |
+|  | 0.10 | 0.75 | 0.93 | 1.00 | 1.00 | 0.928–0.942 |
+| Very uneven (log SD 1) | 0.20 | 0.104 | 0.092 | 0.085 | 0.072 | 0.890–0.913 |
+|  | 0.15 | 0.22 | 0.27 | 0.34 | 0.43 | 0.888–0.914 |
+|  | 0.10 | 0.47 | 0.58 | 0.76 | 0.91 | 0.888–0.909 |
+
+The nominal false-positive rate is 0.025. It is exceeded when a few patients move much further than the others, because a small sample can miss them. Look at the patients' own movements before relying on a claim that is close to the margin. Alternatives were compared in the very uneven case, all at a nominal 0.025 (a one-off check with 2,000 replicates, not in the results files). A t-test and a sign-flip test of movement − 0.2 × context effect wrongly showed "no change" in 9–16% of replicates, the log-scale interval in 8–11%, and a bootstrap-t in 6–9%. The bootstrap-t has less power: 0.34–0.77 at a true ratio of 0.1, against 0.44–0.91 for the interval used.
+
+**Change in directional alignment.** When the correct and the perturbed scores are equally aligned, the test rejects in 2–6% of replicates, also with noise that is very uneven over patients. CI coverage is 0.944–0.958 in every case. Power when a share of the model's shift is replaced by noise:
+
+| Share replaced | True difference | 6 | 10 | 20 | 40 |
+|---|---|---|---|---|---|
+| 0.25 | -0.006 | 0.03 | 0.08 | 0.10 | 0.17 |
+| 0.5 | -0.055 | 0.28 | 0.69 | 0.97 | 1.00 |
+| 1 | -0.215 | 0.94 | 1.00 | 1.00 | 1.00 |
+
+These are unadjusted p-values. With several perturbations the adjusted ones have less power.
 
 ## Limitations
 

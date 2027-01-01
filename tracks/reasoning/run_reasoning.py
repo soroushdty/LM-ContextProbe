@@ -18,7 +18,8 @@ Orchestration order:
    d. Parse scores → CSVs
    e. Compute the endpoints (context sensitivity, directional alignment,
       class-level correspondence, context specificity)
-   f. Generate report
+   f. Compare the perturbed contexts, if any, with the correct context
+   g. Generate report
 """
 
 from __future__ import annotations
@@ -58,8 +59,9 @@ from tracks.reasoning.dataset_loader import DatasetLoader
 from tracks.reasoning.endpoints import TRACK_ENDPOINTS
 from shared.cv import context_swap_groups, context_swap_partners
 from shared.evaluation.hypothesis_analyzer import HypothesisAnalyzer
+from shared.evaluation.perturbation_analysis import analyze_perturbations
 from tracks.reasoning.llm_client import LLMClient
-from tracks.reasoning.perturbations import Perturbations
+from tracks.reasoning.perturbations import NO_CHANGE_EXPECTED, Perturbations
 from tracks.reasoning.prompt_template import PromptTemplate
 from shared.evaluation.report_generator import ReportGenerator
 from tracks.reasoning.response_cache import ResponseCache
@@ -80,6 +82,8 @@ _DEFAULT_OUTPUT_DIR = "output/reasoning"
 _SHUFFLED_MAP_FILENAME = "shuffled_context_map.csv"
 
 _PERTURBATION_MAP_FILENAME = "perturbation_map.csv"
+
+_PERTURBATION_ANALYSIS_FILENAME = "perturbation_analysis.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -455,8 +459,8 @@ def _run_model(
         ISO 8601 timestamp string for the run.
     perturbed_contexts:
         Contexts of the perturbed conditions, from
-        :func:`_build_perturbed_contexts`. They are scored, but not part of the
-        endpoint analysis.
+        :func:`_build_perturbed_contexts`. They are compared with the correct
+        context and are not part of the endpoint analysis.
     """
     perturbed_contexts = perturbed_contexts or {}
     logging.info("=" * 60)
@@ -723,10 +727,44 @@ def _run_model(
         }
         logging.info("Context specificity skipped: shuffled-context scores not available.")
 
-    # --- Step g: Generate report ---
-    logging.info("Generating report...")
     report_dir = Path(reports_dir) / slug
     report_dir.mkdir(parents=True, exist_ok=True)
+
+    # --- Step g: Compare the perturbed contexts with the correct context ---
+    perturbation_results = None
+    if perturbed_contexts:
+        perturbation_results = analyze_perturbations(
+            patient_ids,
+            context_free_scores,
+            correct_context_scores,
+            {
+                condition: _load_score_array(
+                    scores_model_dir / score_filename(condition),
+                    patient_ids, item_texts, canonical_keys, label_space,
+                )
+                for condition in perturbed_contexts
+            },
+            paired_dataset.delta_physician,
+            no_change_expected=NO_CHANGE_EXPECTED,
+            margin=Perturbations.from_config(cfg["perturbations"]).equivalence_margin,
+            n_bootstrap=cfg["n_bootstrap_resamples"],
+            n_permutations=cfg["n_permutations"],
+            seed=cfg["permutation_seed"],
+        )
+        pd.DataFrame(perturbation_results).to_csv(
+            report_dir / _PERTURBATION_ANALYSIS_FILENAME, index=False
+        )
+        for result in perturbation_results:
+            ratio = result["movement_ratio"]
+            logging.info(
+                f"Perturbation {result['condition']} "
+                f"({result['n_rows']}/{len(perturbed_contexts[result['condition']])} pairs scored): "
+                + ("no context effect to compare with" if np.isnan(ratio)
+                   else f"moves the scores {ratio:.3f} times as far as the context does")
+            )
+
+    # --- Step h: Generate report ---
+    logging.info("Generating report...")
     report_path = str(report_dir / "analysis_report.md")
 
     generator = ReportGenerator(
@@ -742,6 +780,7 @@ def _run_model(
         is_dry_run=(cfg.get("backend") == "dry_run"),
         n_context_entities=len(set(patient_ids.tolist())),
         n_task_pairs=len(patient_ids),
+        perturbation_results=perturbation_results,
     )
     generator.generate(report_path)
     logging.info(f"Report written to {report_path}")
@@ -1117,6 +1156,10 @@ def _emit_reasoning_manifests(
             path = scores_dir / score_filename(condition)
             if path.exists():
                 role_to_path[f"track3.scores.{condition}"] = str(path.relative_to(run_folder))
+        if (reports_dir / _PERTURBATION_ANALYSIS_FILENAME).exists():
+            role_to_path["track3.perturbation_analysis"] = str(
+                (reports_dir / _PERTURBATION_ANALYSIS_FILENAME).relative_to(run_folder)
+            )
         if (reports_dir / "analysis_report.md").exists():
             role_to_path["track3.hypothesis_summary"] = str(
                 (reports_dir / "analysis_report.md").relative_to(run_folder)
