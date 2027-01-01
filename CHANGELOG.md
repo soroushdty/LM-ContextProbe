@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Perturbed contexts for Track 3** (#2). The new `perturbations` config section scores every item again with the patient's own context changed in one way: one field emptied at a time, the sections reordered, or irrelevant text added. Each is an extra condition with its own score file, cached like the others; `perturbation_map.csv` records what each patient's context became. Off by default, and existing results do not change. The analysis of these scores comes separately.
 - **Compare the tracks side by side** (#12). `scripts/compare_runs.py --same-model output/same_model` reports the endpoints of one model's Track 1, 2 and 3 runs next to each other, with paired differences, CIs and p-values on the rows all of them scored. It can also compare any runs on one dataset (`--run LABEL=FOLDER`), and says when runs differ in model, revision, protocol version or context partners. Dry runs are refused.
   - The paired test (`shared/evaluation/run_comparison.py`) is a studentized swap test, checked by simulation at 6–40 patients (`scripts/simulate_run_comparison.py`, `docs/simulation.md`).
   - `shared.simulation.simulate_candidates` simulates several models on one dataset. Existing simulations draw the same data as before.

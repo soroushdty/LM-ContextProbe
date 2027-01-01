@@ -75,6 +75,23 @@ Each track is a functional analogue of one way a physician could reach a context
 
 **Track 3** (`tracks/reasoning/`) prompts an LLM under all three conditions with deterministic prompts (default `temperature: 0`) and parses a JSON object of per-category scores. Responses are cached per model, condition, patient and item. There is no training.
 
+#### Perturbed contexts
+
+Track 3 can also score each item with the patient's own context changed in one way ([#2](https://github.com/soroushdty/LM-ContextProbe/issues/2); `perturbations` in `configs/reasoning_config.yaml`, `tracks/reasoning/perturbations.py`). Perturbations are off by default.
+
+| Condition | Change to the correct context | Expected effect on the scores |
+|-----------|-------------------------------|-------------------------------|
+| `drop_<field>` | One field is emptied | They change for items the field bears on |
+| `reorder_fields` | The sections are in another order | None |
+| `irrelevant_text` | A section that says nothing about the patient is added | None |
+
+- An emptied field keeps its heading, as in Track 1's ablation and as for a patient with nothing recorded there. If the field was empty already, the prompt is the correct-context prompt: the item is not scored again and has no row in that condition's file.
+- What an emptied field said may still be in another one, for example in `summary`. No change after dropping a field therefore does not show that its content is ignored.
+- The new order and the place of the added section are drawn per patient from `perturbations.seed` and the patient ID, so a patient's perturbed context is the same for all its items and does not depend on the rest of the run.
+- The built-in irrelevant lines are administrative (parking, opening hours). If one bears on a class of your dataset, give your own.
+
+The scores are written next to the others. They do not enter the endpoints, and no test compares them with the correct-context scores yet.
+
 ### One model in all three tracks
 
 The tracks' default models differ, so a difference between tracks mixes the model with how it is used. `scripts/make_backbone_configs.py` removes the first part ([#12](https://github.com/soroushdty/LM-ContextProbe/issues/12)): it writes one config per track from a single file (`configs/backbone_config.yaml`).

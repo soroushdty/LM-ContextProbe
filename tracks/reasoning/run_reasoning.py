@@ -13,7 +13,8 @@ Orchestration order:
 5. For each model ID:
    a. Check cache status (resumability)
    b. Log resumability report
-   c. For each (patient_id, item_text) pair × 3 conditions: run LLM (or load from cache)
+   c. For each (patient_id, item_text) pair × 3 conditions, and each perturbed
+      context the config asks for: run LLM (or load from cache)
    d. Parse scores → CSVs
    e. Compute the endpoints (context sensitivity, directional alignment,
       class-level correspondence, context specificity)
@@ -37,6 +38,7 @@ import pandas as pd
 
 import yaml
 
+from adapters.paired_context.context_adapter import PairedContextContextAdapter
 from tracks.reasoning.config_loader import (
     OPTIONAL_TOP_LEVEL_DEFAULTS,
     REQUIRED_DATA_KEYS,
@@ -47,6 +49,7 @@ from tracks.reasoning.config_loader import (
     load_config,
     validate_label_space_config,
     validate_model_revision,
+    validate_perturbations_config,
     validate_prompt_config,
     validate_shuffled_context_assignment,
 )
@@ -56,10 +59,11 @@ from tracks.reasoning.endpoints import TRACK_ENDPOINTS
 from shared.cv import context_swap_groups, context_swap_partners
 from shared.evaluation.hypothesis_analyzer import HypothesisAnalyzer
 from tracks.reasoning.llm_client import LLMClient
+from tracks.reasoning.perturbations import Perturbations
 from tracks.reasoning.prompt_template import PromptTemplate
 from shared.evaluation.report_generator import ReportGenerator
 from tracks.reasoning.response_cache import ResponseCache
-from tracks.reasoning.score_parser import ScoreParser
+from tracks.reasoning.score_parser import ScoreParser, score_filename
 from shared.prerequisites.logging_config import logging_config
 
 
@@ -74,6 +78,8 @@ _DEFAULT_CONFIG_PATH = "configs/reasoning_config.yaml"
 _DEFAULT_OUTPUT_DIR = "output/reasoning"
 
 _SHUFFLED_MAP_FILENAME = "shuffled_context_map.csv"
+
+_PERTURBATION_MAP_FILENAME = "perturbation_map.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +265,47 @@ def _write_shuffled_id_map(run_folder: Path, context_builder: ContextBuilder) ->
 
 
 # ---------------------------------------------------------------------------
+# Perturbed contexts
+# ---------------------------------------------------------------------------
+
+
+def _build_perturbed_contexts(
+    context_builder: ContextBuilder,
+    patient_ids: np.ndarray,
+    item_texts: np.ndarray,
+    perturbations: Perturbations,
+) -> tuple[dict[str, dict[tuple[str, str], str]], pd.DataFrame]:
+    """The perturbed contexts of all patient-item pairs.
+
+    Returns
+    -------
+    tuple
+        ``{condition: {(patient_id, item_text): context_text}}``, without the
+        pairs whose context the perturbation leaves as it was (dropping a field
+        that is empty), and a table with a row per condition and patient:
+        whether the context ``changed`` and the non-empty ``sections`` in the
+        order shown.
+    """
+    contexts: dict[str, dict[tuple[str, str], str]] = {}
+    records: dict[tuple[str, str], tuple[bool, str]] = {}
+    for condition in perturbations.conditions:
+        contexts[condition] = {}
+        for pid, itxt in zip(patient_ids.astype(str), item_texts.astype(str), strict=True):
+            sections = context_builder.build_perturbed_sections(pid, itxt, condition, perturbations)
+            text = PairedContextContextAdapter.render_sections(sections)
+            changed = text != context_builder.build_correct_context(pid, itxt)
+            if changed:
+                contexts[condition][(pid, itxt)] = text
+            shown = " ".join(heading.lower() for heading, body in sections if body)
+            records[(condition, pid)] = (changed, shown)
+    table = pd.DataFrame(
+        [(condition, pid, *record) for (condition, pid), record in records.items()],
+        columns=["condition", "patient_id", "changed", "sections"],
+    )
+    return contexts, table
+
+
+# ---------------------------------------------------------------------------
 # Score loading helpers
 # ---------------------------------------------------------------------------
 
@@ -388,6 +435,7 @@ def _run_model(
     context_builder: ContextBuilder,
     shuffled_context_map: dict[tuple[str, str], str],
     run_timestamp: str,
+    perturbed_contexts: dict[str, dict[tuple[str, str], str]] | None = None,
 ) -> None:
     """Run the full Track 3 pipeline for a single model ID.
 
@@ -405,7 +453,12 @@ def _run_model(
         Pre-built ``{(patient_id, item_text): shuffled_context_text}`` dict.
     run_timestamp:
         ISO 8601 timestamp string for the run.
+    perturbed_contexts:
+        Contexts of the perturbed conditions, from
+        :func:`_build_perturbed_contexts`. They are scored, but not part of the
+        endpoint analysis.
     """
+    perturbed_contexts = perturbed_contexts or {}
     logging.info("=" * 60)
     logging.info(f"Model: {model_id}")
     logging.info("=" * 60)
@@ -424,6 +477,8 @@ def _run_model(
     for pid, itxt in zip(patient_ids, item_texts):
         for condition in _CONDITIONS:
             expected_calls.append((model_id, condition, str(pid), str(itxt)))
+    for condition, contexts in perturbed_contexts.items():
+        expected_calls.extend((model_id, condition, pid, itxt) for pid, itxt in contexts)
 
     # --- Step a: Check cache status (resumability) ---
     cache = ResponseCache(cache_dir, expected_calls)
@@ -444,9 +499,11 @@ def _run_model(
 
     total_pairs = len(patient_ids)
     batch_size = int(cfg.get("local_batch_size", 8)) if cfg["backend"] == "local_transformers" else 1
+    n_perturbed = sum(len(contexts) for contexts in perturbed_contexts.values())
     logging.info(
-        f"Processing {total_pairs} patient-item pairs × 3 conditions "
-        f"(batch_size={batch_size})..."
+        f"Processing {total_pairs} patient-item pairs × 3 conditions"
+        + (f" and {n_perturbed} perturbed prompts" if n_perturbed else "")
+        + f" (batch_size={batch_size})..."
     )
 
     # Pre-scan cache and build the list of items that still need inference.
@@ -461,15 +518,19 @@ def _run_model(
     for pid, itxt in zip(patient_ids, item_texts):
         pid_str = str(pid)
         itxt_str = str(itxt)
-        for condition in _CONDITIONS:
+        perturbed = [c for c, texts in perturbed_contexts.items() if (pid_str, itxt_str) in texts]
+        for condition in (*_CONDITIONS, *perturbed):
             if condition == "context_free":
                 prompt = template.build_context_free_prompt(itxt_str)
             elif condition == "correct_context":
                 correct_ctx = context_builder.build_correct_context(pid_str, itxt_str)
                 prompt = template.build_correct_context_prompt(itxt_str, correct_ctx)
-            else:
+            elif condition == "shuffled_context":
                 shuffled_ctx = shuffled_context_map.get((pid_str, itxt_str), "")
                 prompt = template.build_shuffled_context_prompt(itxt_str, shuffled_ctx)
+            else:
+                context = perturbed_contexts[condition][(pid_str, itxt_str)]
+                prompt = template.build_correct_context_prompt(itxt_str, context)
             cached = cache.get(model_id, condition, pid_str, itxt_str)
             if cached is not None and cached.error is None:
                 if cached.backend == "dry_run" and cfg["backend"] != "dry_run":
@@ -497,7 +558,7 @@ def _run_model(
             "and will be run again."
         )
     n_pending = len(pending)
-    logging.info(f"  {n_pending} items to infer ({total_pairs * len(_CONDITIONS) - n_pending} cached)")
+    logging.info(f"  {n_pending} items to infer ({total_pairs * len(_CONDITIONS) + n_perturbed - n_pending} cached)")
 
     n_batches = (n_pending + batch_size - 1) // batch_size if n_pending else 0
     for batch_idx, batch_start in enumerate(range(0, n_pending, batch_size), start=1):
@@ -516,7 +577,7 @@ def _run_model(
 
     # --- Step d: Parse scores → CSVs ---
     logging.info("Parsing scores...")
-    parser = ScoreParser(cache_dir, scores_dir, paired_dataset)
+    parser = ScoreParser(cache_dir, scores_dir, paired_dataset, perturbed_rows=perturbed_contexts)
     parse_result = parser.parse_all(model_id)
     logging.info(
         "Scores written: "
@@ -763,6 +824,7 @@ def _validate_config_dict(cfg: dict[str, Any]) -> dict[str, Any]:
 
     validate_label_space_config(data_section)
     validate_prompt_config(cfg.get("prompt"))
+    validate_perturbations_config(cfg["perturbations"])
     return cfg
 
 
@@ -938,6 +1000,18 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.info(f"Shuffled context map built: {len(shuffled_context_map)} unique pairs")
 
+    perturbations = Perturbations.from_config(cfg["perturbations"])
+    try:
+        perturbed_contexts, perturbation_map = _build_perturbed_contexts(
+            context_builder, paired_dataset.patient_ids, paired_dataset.item_texts, perturbations
+        )
+    except Exception as exc:
+        logging.error(f"Failed to build the perturbed contexts: {exc}")
+        return 1
+    if perturbations.conditions:
+        logging.info(f"Perturbed conditions: {', '.join(perturbations.conditions)}")
+        perturbation_map.to_csv(run_folder / _PERTURBATION_MAP_FILENAME, index=False)
+
     # Capture run timestamp once (shared across all models)
     run_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + "Z"
 
@@ -955,6 +1029,7 @@ def main(argv: list[str] | None = None) -> int:
                 context_builder=context_builder,
                 shuffled_context_map=shuffled_context_map,
                 run_timestamp=run_timestamp,
+                perturbed_contexts=perturbed_contexts,
             )
         except Exception as exc:
             logging.error(f"Pipeline failed for model '{model_id}': {exc}")
@@ -984,6 +1059,7 @@ def _emit_reasoning_manifests(
     )
     from tracks.reasoning.llm_client import LLMClient
 
+    perturbed_conditions = Perturbations.from_config(cfg["perturbations"]).conditions
     run_id = run_folder.name
     is_dry_run = cfg.get("backend") == "dry_run"
 
@@ -998,6 +1074,7 @@ def _emit_reasoning_manifests(
             "model_ids": model_ids,
             "shuffled_context_seed": cfg["shuffled_context_seed"],
             "shuffled_context_assignment": cfg["shuffled_context_assignment"],
+            "perturbed_conditions": list(perturbed_conditions),
         },
     )
 
@@ -1017,6 +1094,8 @@ def _emit_reasoning_manifests(
     role_to_path: dict[str, str] = {}
     if (run_folder / _SHUFFLED_MAP_FILENAME).exists():
         role_to_path["track3.shuffled_context_map"] = _SHUFFLED_MAP_FILENAME
+    if (run_folder / _PERTURBATION_MAP_FILENAME).exists():
+        role_to_path["track3.perturbation_map"] = _PERTURBATION_MAP_FILENAME
     for model_id in model_ids:
         slug = LLMClient.model_id_slug(model_id)
         scores_dir = Path(cfg["scores_dir"]) / slug
@@ -1034,6 +1113,10 @@ def _emit_reasoning_manifests(
             role_to_path["track3.scores.shuffled_context"] = str(
                 (scores_dir / "shuffled_context_scores.csv").relative_to(run_folder)
             )
+        for condition in perturbed_conditions:
+            path = scores_dir / score_filename(condition)
+            if path.exists():
+                role_to_path[f"track3.scores.{condition}"] = str(path.relative_to(run_folder))
         if (reports_dir / "analysis_report.md").exists():
             role_to_path["track3.hypothesis_summary"] = str(
                 (reports_dir / "analysis_report.md").relative_to(run_folder)

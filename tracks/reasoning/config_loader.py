@@ -52,6 +52,7 @@ OPTIONAL_TOP_LEVEL_DEFAULTS: dict[str, object] = {
     "skip_label_leakage_check": False,
     "shuffled_context_assignment": "per_item",
     "model_revision": None,
+    "perturbations": None,
 }
 
 # How each patient-item pair gets its shuffled context:
@@ -121,6 +122,16 @@ def validate_shuffled_context_assignment(value: Any) -> None:
             f"Invalid shuffled_context_assignment {value!r}. "
             f"Must be one of: {', '.join(SHUFFLED_CONTEXT_ASSIGNMENTS)}"
         )
+
+
+def validate_perturbations_config(section: Any) -> None:
+    """Check the optional ``perturbations`` section."""
+    from tracks.reasoning.perturbations import Perturbations
+
+    try:
+        Perturbations.from_config(section)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 def validate_model_revision(cfg: dict[str, Any]) -> None:
@@ -212,6 +223,7 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
 
     validate_label_space_config(data_section)
     validate_prompt_config(cfg.get("prompt"))
+    validate_perturbations_config(cfg["perturbations"])
     return cfg
 
 
@@ -297,6 +309,7 @@ def _validate_config_dict(cfg: dict[str, Any]) -> dict[str, Any]:
 
     validate_label_space_config(data_section)
     validate_prompt_config(cfg.get("prompt"))
+    validate_perturbations_config(cfg["perturbations"])
     return cfg
 
 

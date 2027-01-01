@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from adapters.paired_context.context_adapter import PairedContextContextAdapter, CONTEXT_FIELDS
+from tracks.reasoning.perturbations import IRRELEVANT, Perturbations
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +191,36 @@ class ContextBuilder:
         fields = self._summaries[pid]
         self._check_label_leakage(pid, item_text, fields)
         return format_context(fields)
+
+    def build_perturbed_sections(
+        self,
+        patient_id: str | int,
+        item_text: str,
+        condition: str,
+        perturbations: Perturbations,
+    ) -> list[tuple[str, str]]:
+        """The correct patient's context, changed as ``condition`` says.
+
+        Returns ``(heading, text)`` pairs;
+        ``PairedContextContextAdapter.render_sections`` turns them into the
+        prompt's text.
+
+        Raises
+        ------
+        KeyError
+            If ``patient_id`` is not found in ``patient_summaries.json``.
+        LabelLeakageError
+            If ``item_text`` appears in the patient's context or in the
+            irrelevant text that is added to it.
+        """
+        pid = str(patient_id)
+        self.build_correct_context(pid, item_text)  # same checks as the unchanged context
+        if condition == IRRELEVANT and not self._skip_label_leakage_check:
+            for line in perturbations.irrelevant_lines:
+                if item_text and item_text.lower() in line.lower():
+                    raise LabelLeakageError(IRRELEVANT, item_text, pid)
+        sections = PairedContextContextAdapter.context_sections(self._summaries[pid])
+        return perturbations.apply(condition, pid, sections)
 
     def build_shuffled_context(
         self,
