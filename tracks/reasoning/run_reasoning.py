@@ -920,7 +920,8 @@ def main(argv: list[str] | None = None) -> int:
     Returns
     -------
     int
-        Exit code (0 on success, 1 on error).
+        Exit code: 0 on success, 1 on error. If one of several models fails,
+        the others still run, and the code is 1.
     """
     args = _parse_args(argv)
 
@@ -1059,6 +1060,7 @@ def main(argv: list[str] | None = None) -> int:
         _clear_failed_cache_entries(cfg["cache_dir"])
 
     # --- Step 5: For each model ID, run the full pipeline ---
+    failed_model_ids: list[str] = []
     for model_id in model_ids:
         try:
             _run_model(
@@ -1073,13 +1075,18 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             logging.error(f"Pipeline failed for model '{model_id}': {exc}")
             # Continue with remaining models rather than aborting entirely
-            continue
-
-    logging.info("Track 3 run complete.")
+            failed_model_ids.append(model_id)
 
     # --- Emit manifests ---
-    _emit_reasoning_manifests(run_folder, cfg, model_ids, loader)
+    _emit_reasoning_manifests(run_folder, cfg, model_ids, failed_model_ids, loader)
 
+    if failed_model_ids:
+        logging.error(
+            f"Track 3 run finished, but {len(failed_model_ids)} of {len(model_ids)} "
+            f"model(s) failed: {', '.join(failed_model_ids)}"
+        )
+        return 1
+    logging.info("Track 3 run complete.")
     return 0
 
 
@@ -1087,9 +1094,14 @@ def _emit_reasoning_manifests(
     run_folder: Path,
     cfg: dict[str, Any],
     model_ids: list[str],
+    failed_model_ids: list[str],
     loader: DatasetLoader,
 ) -> None:
-    """Emit run_manifest.json, adapter_manifest.json, artifact_index.json for Track 3."""
+    """Emit run_manifest.json, adapter_manifest.json, artifact_index.json for Track 3.
+
+    With several models, the index has one entry per model and file, and the
+    role ends in ``@<slug>``. With one model it has no suffix.
+    """
     from shared.prerequisites.manifests import (
         write_adapter_manifest,
         write_artifact_index,
@@ -1111,6 +1123,7 @@ def _emit_reasoning_manifests(
         dry_run=is_dry_run,
         extra={
             "model_ids": model_ids,
+            "failed_model_ids": failed_model_ids,
             "shuffled_context_seed": cfg["shuffled_context_seed"],
             "shuffled_context_assignment": cfg["shuffled_context_assignment"],
             "perturbed_conditions": list(perturbed_conditions),
@@ -1137,33 +1150,21 @@ def _emit_reasoning_manifests(
         role_to_path["track3.perturbation_map"] = _PERTURBATION_MAP_FILENAME
     for model_id in model_ids:
         slug = LLMClient.model_id_slug(model_id)
+        suffix = f"@{slug}" if len(model_ids) > 1 else ""
         scores_dir = Path(cfg["scores_dir"]) / slug
         reports_dir = Path(cfg["reports_dir"]) / slug
 
-        if (scores_dir / "context_free_scores.csv").exists():
-            role_to_path["track3.scores.context_free"] = str(
-                (scores_dir / "context_free_scores.csv").relative_to(run_folder)
+        model_files = {
+            f"track3.scores.{condition}": scores_dir / score_filename(condition)
+            for condition in (
+                "context_free", "correct_context", "shuffled_context", *perturbed_conditions
             )
-        if (scores_dir / "correct_context_scores.csv").exists():
-            role_to_path["track3.scores.correct_context"] = str(
-                (scores_dir / "correct_context_scores.csv").relative_to(run_folder)
-            )
-        if (scores_dir / "shuffled_context_scores.csv").exists():
-            role_to_path["track3.scores.shuffled_context"] = str(
-                (scores_dir / "shuffled_context_scores.csv").relative_to(run_folder)
-            )
-        for condition in perturbed_conditions:
-            path = scores_dir / score_filename(condition)
+        }
+        model_files["track3.perturbation_analysis"] = reports_dir / _PERTURBATION_ANALYSIS_FILENAME
+        model_files["track3.hypothesis_summary"] = reports_dir / "analysis_report.md"
+        for role, path in model_files.items():
             if path.exists():
-                role_to_path[f"track3.scores.{condition}"] = str(path.relative_to(run_folder))
-        if (reports_dir / _PERTURBATION_ANALYSIS_FILENAME).exists():
-            role_to_path["track3.perturbation_analysis"] = str(
-                (reports_dir / _PERTURBATION_ANALYSIS_FILENAME).relative_to(run_folder)
-            )
-        if (reports_dir / "analysis_report.md").exists():
-            role_to_path["track3.hypothesis_summary"] = str(
-                (reports_dir / "analysis_report.md").relative_to(run_folder)
-            )
+                role_to_path[role + suffix] = str(path.relative_to(run_folder))
 
     write_artifact_index(run_folder, role_to_path)
     write_resolved_config(run_folder, cfg)

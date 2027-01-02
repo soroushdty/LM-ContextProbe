@@ -91,7 +91,9 @@ Track 1's `run_manifest.json` also has a `cv` object recording the cross-validat
 | `track3.perturbation_map` | `perturbation_map.csv` | if configured | One row per `condition` and `patient_id`: `changed` (was the context different from the correct one) and the non-empty `sections` in the order shown |
 | `track3.perturbation_analysis` | `reports/<slug>/perturbation_analysis.csv` | if configured | One row per perturbation: `condition`, `expected` (`change` or `no change`), `n_patients`, `n_rows`; `movement`, `context_effect`, `movement_ratio` with `ratio_ci_lower`/`_upper`; `alignment_correct`, `alignment_perturbed`, `alignment_difference` with its CI, `alignment_p_value` and `alignment_p_holm`; `margin` and `within_margin` (empty where no change is not expected). Also a section of the report |
 | `track3.hypothesis_summary` | `reports/<slug>/analysis_report.md` | yes | Endpoint results in markdown, under the names in `shared/endpoints.py` |
-| `track3.run_summary` | `run_manifest.json` | yes | Includes model_id, dry_run flag, n_items |
+| `track3.run_summary` | `run_manifest.json` | yes | Includes `model_ids`, `failed_model_ids` (models whose run stopped with an error) and, for a dry run, `dry_run: true` |
+
+If a run has several models in `model_ids`, every role whose path contains `<slug>` ends in `@<slug>`, for example `track3.scores.correct_context@org__model`, and there is no entry without the suffix. The slug is the model ID with `/` replaced by `__`. Roles shared by all models (`track3.shuffled_context_map`, `track3.perturbation_map`) have no suffix. If a model fails, the other models still run, the index lists the files that exist, and the run ends with exit code 1.
 
 ## Run Comparison (`scripts/compare_runs.py`)
 
