@@ -13,7 +13,7 @@ python scripts/simulate_endpoints.py --figures-only --out output/simulation
 python scripts/compare_candidate_tests.py --out output/candidate_tests # alternatives not adopted, ~27 min on 16 cores
 python scripts/compare_ci_methods.py --out output/ci_methods           # CI methods compared for #41, ~2 min on 16 cores
 python scripts/simulate_dataset_comparison.py --out output/dataset_comparison  # comparing two datasets (#6), ~2 min on 16 cores
-python scripts/simulate_perturbations.py --out output/perturbations    # perturbed contexts (#2), ~4 min on 16 cores
+python scripts/simulate_perturbations.py --out output/perturbations    # perturbed contexts (#2), ~6 min on 16 cores
 ```
 
 The run on this page used seed 2026 and took 117 minutes on 16 cores. New designs are added at the end of the grid, so every design of an earlier version of this page has the same replicates, and every test that did not change gives exactly the same rejection rates. Compared with the run for #40, only these changed:
@@ -375,7 +375,7 @@ Real runs of one model may have correlated errors, which this simulation leaves 
 
 The nominal false-positive rate is 0.025. It is exceeded when a few patients move much further than the others, because a small sample can miss them. Look at the patients' own movements before relying on a claim that is close to the margin. Alternatives were compared in the very uneven case, all at a nominal 0.025 (a one-off check with 2,000 replicates, not in the results files). A t-test and a sign-flip test of movement − 0.2 × context effect wrongly showed "no change" in 9–16% of replicates, the log-scale interval in 8–11%, and a bootstrap-t in 6–9%. The bootstrap-t has less power: 0.34–0.77 at a true ratio of 0.1, against 0.44–0.91 for the interval used.
 
-**Change in directional alignment.** When the correct and the perturbed scores are equally aligned, the test rejects in 2–6% of replicates, also with noise that is very uneven over patients. CI coverage is 0.944–0.958 in every case. Power when a share of the model's shift is replaced by noise:
+**Change in directional alignment.** When the correct and the perturbed scores are equally aligned, the test rejects in 2–6% of replicates, also with noise that is very uneven over patients. The same holds for a paraphrased item, where the context-free scores differ as well (`reworded` in `alignment.csv`; 2–5%). CI coverage is 0.944–0.960 in every case. Power when a share of the model's shift is replaced by noise:
 
 | Share replaced | True difference | 6 | 10 | 20 | 40 |
 |---|---|---|---|---|---|

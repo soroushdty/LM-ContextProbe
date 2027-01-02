@@ -115,6 +115,31 @@ def test_a_condition_without_scores_is_reported_empty(study):
     assert other["alignment_p_holm"] == other["alignment_p_value"]
 
 
+def test_a_paraphrased_item_is_compared_with_the_same_condition(study):
+    cf, cc = study.context_free_scores, study.correct_context_scores
+    own = {"cc2": "cf2"}
+    # Wording that adds the same amount with and without context changes no shift.
+    free, correct = _analyze(study, {"cf2": cf + 0.01, "cc2": cc + 0.01}, own_context_free=own)
+    assert (free["compared_with"], correct["compared_with"]) == ("context_free", "correct_context")
+    assert free["movement"] == pytest.approx(0.01) and correct["movement"] == pytest.approx(0.01)
+    assert free["context_effect"] == correct["context_effect"] == pytest.approx(np.abs(cc - cf).mean())
+    assert correct["alignment_perturbed"] == correct["alignment_correct"]
+    assert correct["alignment_difference"] == 0
+    # Measured from the original item, every cell would have moved up.
+    (wrong,) = _analyze(study, {"cc2": cc + 0.01})
+    assert wrong["alignment_perturbed"] != wrong["alignment_correct"]
+    # Scores without context have no alignment and do not count in the adjustment.
+    assert all(np.isnan(v) for k, v in free.items() if k.startswith("alignment"))
+    assert correct["alignment_p_holm"] == correct["alignment_p_value"]
+
+
+def test_a_paraphrased_item_needs_both_its_conditions(study):
+    cf, cc = study.context_free_scores.copy(), study.correct_context_scores
+    cf[study.patient_ids == 3] = np.nan
+    free, correct = _analyze(study, {"cf2": cf, "cc2": cc}, own_context_free={"cc2": "cf2"})
+    assert free["n_patients"] == correct["n_patients"] == 7
+
+
 # --- the report --------------------------------------------------------------
 
 
@@ -129,13 +154,26 @@ def test_report_section_only_with_perturbations(study):
         return ReportGenerator({}, {}, {}, {}, "m", "t", **kwargs)._build_report()
 
     assert report() == report(perturbation_results=None)
-    assert "Perturbed Contexts" not in report()
+    assert "Perturbations" not in report()
     text = report(perturbation_results=records)
     rows = [line for line in text.splitlines() if line.startswith("| reorder_fields |")]
     assert rows[0].endswith("| no change | 0.0000 | [0.0000, 0.0000] | yes |")
     dropped = next(line for line in text.splitlines() if line.startswith("| drop_labs |"))
     assert dropped.endswith("| — |")
     assert "lies below 0.2" in text
+    assert "paraphrased" not in text
+
+
+def test_report_gives_no_agreement_for_an_item_without_context(study):
+    records = _analyze(
+        study, {"cf2": study.context_free_scores, "cc2": study.correct_context_scores},
+        no_change_expected=["cf2", "cc2"], own_context_free={"cc2": "cf2"},
+    )
+    text = ReportGenerator({}, {}, {}, {}, "m", "t", perturbation_results=records)._build_report()
+    lines = text.splitlines()
+    assert sum(line.startswith("| cf2 |") for line in lines) == 1
+    assert sum(line.startswith("| cc2 |") for line in lines) == 2
+    assert "the shift is measured from the paraphrased item without context" in text
 
 
 # --- the simulation ----------------------------------------------------------

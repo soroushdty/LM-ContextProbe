@@ -61,7 +61,14 @@ from shared.cv import context_swap_groups, context_swap_partners
 from shared.evaluation.hypothesis_analyzer import HypothesisAnalyzer
 from shared.evaluation.perturbation_analysis import analyze_perturbations
 from tracks.reasoning.llm_client import LLMClient
-from tracks.reasoning.perturbations import NO_CHANGE_EXPECTED, Perturbations
+from tracks.reasoning.paraphrases import ITEM_COLUMN, PARAPHRASE_COLUMN, paraphrases_for
+from tracks.reasoning.perturbations import (
+    NO_CHANGE_EXPECTED,
+    OWN_CONTEXT_FREE,
+    PARAPHRASED_CORRECT,
+    PARAPHRASED_FREE,
+    Perturbations,
+)
 from tracks.reasoning.prompt_template import PromptTemplate
 from shared.evaluation.report_generator import ReportGenerator
 from tracks.reasoning.response_cache import ResponseCache
@@ -82,6 +89,7 @@ _DEFAULT_OUTPUT_DIR = "output/reasoning"
 _SHUFFLED_MAP_FILENAME = "shuffled_context_map.csv"
 
 _PERTURBATION_MAP_FILENAME = "perturbation_map.csv"
+_PARAPHRASES_FILENAME = "paraphrases.csv"
 
 _PERTURBATION_ANALYSIS_FILENAME = "perturbation_analysis.csv"
 
@@ -273,40 +281,68 @@ def _write_shuffled_id_map(run_folder: Path, context_builder: ContextBuilder) ->
 # ---------------------------------------------------------------------------
 
 
+# What the prompts of a perturbed condition show for each (patient_id, item_text):
+# the item and the context, None for no context.
+_PerturbedInputs = dict[str, dict[tuple[str, str], tuple[str, str | None]]]
+
+
 def _build_perturbed_contexts(
     context_builder: ContextBuilder,
     patient_ids: np.ndarray,
     item_texts: np.ndarray,
     perturbations: Perturbations,
-) -> tuple[dict[str, dict[tuple[str, str], str]], pd.DataFrame]:
+) -> tuple[_PerturbedInputs, pd.DataFrame]:
     """The perturbed contexts of all patient-item pairs.
 
     Returns
     -------
     tuple
-        ``{condition: {(patient_id, item_text): context_text}}``, without the
-        pairs whose context the perturbation leaves as it was (dropping a field
-        that is empty), and a table with a row per condition and patient:
+        The inputs of the conditions that change the context, without the pairs
+        whose context the perturbation leaves as it was (dropping a field that
+        is empty), and a table with a row per condition and patient:
         whether the context ``changed`` and the non-empty ``sections`` in the
         order shown.
     """
-    contexts: dict[str, dict[tuple[str, str], str]] = {}
+    inputs: _PerturbedInputs = {}
     records: dict[tuple[str, str], tuple[bool, str]] = {}
-    for condition in perturbations.conditions:
-        contexts[condition] = {}
+    for condition in perturbations.context_conditions:
+        inputs[condition] = {}
         for pid, itxt in zip(patient_ids.astype(str), item_texts.astype(str), strict=True):
             sections = context_builder.build_perturbed_sections(pid, itxt, condition, perturbations)
             text = PairedContextContextAdapter.render_sections(sections)
             changed = text != context_builder.build_correct_context(pid, itxt)
             if changed:
-                contexts[condition][(pid, itxt)] = text
+                inputs[condition][(pid, itxt)] = (itxt, text)
             shown = " ".join(heading.lower() for heading, body in sections if body)
             records[(condition, pid)] = (changed, shown)
     table = pd.DataFrame(
         [(condition, pid, *record) for (condition, pid), record in records.items()],
         columns=["condition", "patient_id", "changed", "sections"],
     )
-    return contexts, table
+    return inputs, table
+
+
+def _build_paraphrased_inputs(
+    context_builder: ContextBuilder,
+    patient_ids: np.ndarray,
+    item_texts: np.ndarray,
+    paraphrases: dict[str, str],
+) -> _PerturbedInputs:
+    """The inputs of the paraphrased conditions, without the items that have no paraphrase.
+
+    Raises
+    ------
+    LabelLeakageError
+        If a paraphrase appears in the patient's context.
+    """
+    inputs: _PerturbedInputs = {PARAPHRASED_FREE: {}, PARAPHRASED_CORRECT: {}}
+    for pid, itxt in zip(patient_ids.astype(str), item_texts.astype(str), strict=True):
+        text = paraphrases[itxt]
+        if text:
+            context = context_builder.build_correct_context(pid, text)
+            inputs[PARAPHRASED_FREE][(pid, itxt)] = (text, None)
+            inputs[PARAPHRASED_CORRECT][(pid, itxt)] = (text, context)
+    return inputs
 
 
 # ---------------------------------------------------------------------------
@@ -439,7 +475,7 @@ def _run_model(
     context_builder: ContextBuilder,
     shuffled_context_map: dict[tuple[str, str], str],
     run_timestamp: str,
-    perturbed_contexts: dict[str, dict[tuple[str, str], str]] | None = None,
+    perturbed_inputs: _PerturbedInputs | None = None,
 ) -> None:
     """Run the full Track 3 pipeline for a single model ID.
 
@@ -457,12 +493,13 @@ def _run_model(
         Pre-built ``{(patient_id, item_text): shuffled_context_text}`` dict.
     run_timestamp:
         ISO 8601 timestamp string for the run.
-    perturbed_contexts:
-        Contexts of the perturbed conditions, from
-        :func:`_build_perturbed_contexts`. They are compared with the correct
-        context and are not part of the endpoint analysis.
+    perturbed_inputs:
+        Items and contexts of the perturbed conditions, from
+        :func:`_build_perturbed_contexts` and :func:`_build_paraphrased_inputs`.
+        They are compared with the standard conditions and are not part of the
+        endpoint analysis.
     """
-    perturbed_contexts = perturbed_contexts or {}
+    perturbed_inputs = perturbed_inputs or {}
     logging.info("=" * 60)
     logging.info(f"Model: {model_id}")
     logging.info("=" * 60)
@@ -481,8 +518,8 @@ def _run_model(
     for pid, itxt in zip(patient_ids, item_texts):
         for condition in _CONDITIONS:
             expected_calls.append((model_id, condition, str(pid), str(itxt)))
-    for condition, contexts in perturbed_contexts.items():
-        expected_calls.extend((model_id, condition, pid, itxt) for pid, itxt in contexts)
+    for condition, inputs in perturbed_inputs.items():
+        expected_calls.extend((model_id, condition, pid, itxt) for pid, itxt in inputs)
 
     # --- Step a: Check cache status (resumability) ---
     cache = ResponseCache(cache_dir, expected_calls)
@@ -503,7 +540,7 @@ def _run_model(
 
     total_pairs = len(patient_ids)
     batch_size = int(cfg.get("local_batch_size", 8)) if cfg["backend"] == "local_transformers" else 1
-    n_perturbed = sum(len(contexts) for contexts in perturbed_contexts.values())
+    n_perturbed = sum(len(inputs) for inputs in perturbed_inputs.values())
     logging.info(
         f"Processing {total_pairs} patient-item pairs × 3 conditions"
         + (f" and {n_perturbed} perturbed prompts" if n_perturbed else "")
@@ -522,7 +559,7 @@ def _run_model(
     for pid, itxt in zip(patient_ids, item_texts):
         pid_str = str(pid)
         itxt_str = str(itxt)
-        perturbed = [c for c, texts in perturbed_contexts.items() if (pid_str, itxt_str) in texts]
+        perturbed = [c for c, inputs in perturbed_inputs.items() if (pid_str, itxt_str) in inputs]
         for condition in (*_CONDITIONS, *perturbed):
             if condition == "context_free":
                 prompt = template.build_context_free_prompt(itxt_str)
@@ -533,8 +570,11 @@ def _run_model(
                 shuffled_ctx = shuffled_context_map.get((pid_str, itxt_str), "")
                 prompt = template.build_shuffled_context_prompt(itxt_str, shuffled_ctx)
             else:
-                context = perturbed_contexts[condition][(pid_str, itxt_str)]
-                prompt = template.build_correct_context_prompt(itxt_str, context)
+                shown_item, context = perturbed_inputs[condition][(pid_str, itxt_str)]
+                prompt = (
+                    template.build_context_free_prompt(shown_item) if context is None
+                    else template.build_correct_context_prompt(shown_item, context)
+                )
             cached = cache.get(model_id, condition, pid_str, itxt_str)
             if cached is not None and cached.error is None:
                 if cached.backend == "dry_run" and cfg["backend"] != "dry_run":
@@ -581,7 +621,7 @@ def _run_model(
 
     # --- Step d: Parse scores → CSVs ---
     logging.info("Parsing scores...")
-    parser = ScoreParser(cache_dir, scores_dir, paired_dataset, perturbed_rows=perturbed_contexts)
+    parser = ScoreParser(cache_dir, scores_dir, paired_dataset, perturbed_rows=perturbed_inputs)
     parse_result = parser.parse_all(model_id)
     logging.info(
         "Scores written: "
@@ -730,9 +770,9 @@ def _run_model(
     report_dir = Path(reports_dir) / slug
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    # --- Step g: Compare the perturbed contexts with the correct context ---
+    # --- Step g: Compare the perturbed conditions with the standard ones ---
     perturbation_results = None
-    if perturbed_contexts:
+    if perturbed_inputs:
         perturbation_results = analyze_perturbations(
             patient_ids,
             context_free_scores,
@@ -742,10 +782,11 @@ def _run_model(
                     scores_model_dir / score_filename(condition),
                     patient_ids, item_texts, canonical_keys, label_space,
                 )
-                for condition in perturbed_contexts
+                for condition in perturbed_inputs
             },
             paired_dataset.delta_physician,
             no_change_expected=NO_CHANGE_EXPECTED,
+            own_context_free=OWN_CONTEXT_FREE if PARAPHRASED_CORRECT in perturbed_inputs else {},
             margin=Perturbations.from_config(cfg["perturbations"]).equivalence_margin,
             n_bootstrap=cfg["n_bootstrap_resamples"],
             n_permutations=cfg["n_permutations"],
@@ -758,7 +799,7 @@ def _run_model(
             ratio = result["movement_ratio"]
             logging.info(
                 f"Perturbation {result['condition']} "
-                f"({result['n_rows']}/{len(perturbed_contexts[result['condition']])} pairs scored): "
+                f"({result['n_rows']}/{len(perturbed_inputs[result['condition']])} pairs scored): "
                 + ("no context effect to compare with" if np.isnan(ratio)
                    else f"moves the scores {ratio:.3f} times as far as the context does")
             )
@@ -1042,14 +1083,22 @@ def main(argv: list[str] | None = None) -> int:
 
     perturbations = Perturbations.from_config(cfg["perturbations"])
     try:
-        perturbed_contexts, perturbation_map = _build_perturbed_contexts(
-            context_builder, paired_dataset.patient_ids, paired_dataset.item_texts, perturbations
+        pairs = (paired_dataset.patient_ids, paired_dataset.item_texts)
+        perturbed_inputs, perturbation_map = _build_perturbed_contexts(
+            context_builder, *pairs, perturbations
         )
+        if perturbations.paraphrase_file:
+            paraphrases = paraphrases_for(perturbations.paraphrase_file, pairs[1])
+            perturbed_inputs |= _build_paraphrased_inputs(context_builder, *pairs, paraphrases)
+            pd.DataFrame(
+                paraphrases.items(), columns=[ITEM_COLUMN, PARAPHRASE_COLUMN]
+            ).to_csv(run_folder / _PARAPHRASES_FILENAME, index=False)
     except Exception as exc:
-        logging.error(f"Failed to build the perturbed contexts: {exc}")
+        logging.error(f"Failed to build the perturbed conditions: {exc}")
         return 1
     if perturbations.conditions:
         logging.info(f"Perturbed conditions: {', '.join(perturbations.conditions)}")
+    if perturbations.context_conditions:
         perturbation_map.to_csv(run_folder / _PERTURBATION_MAP_FILENAME, index=False)
 
     # Capture run timestamp once (shared across all models)
@@ -1070,7 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
                 context_builder=context_builder,
                 shuffled_context_map=shuffled_context_map,
                 run_timestamp=run_timestamp,
-                perturbed_contexts=perturbed_contexts,
+                perturbed_inputs=perturbed_inputs,
             )
         except Exception as exc:
             logging.error(f"Pipeline failed for model '{model_id}': {exc}")
@@ -1146,6 +1195,8 @@ def _emit_reasoning_manifests(
     role_to_path: dict[str, str] = {}
     if (run_folder / _SHUFFLED_MAP_FILENAME).exists():
         role_to_path["track3.shuffled_context_map"] = _SHUFFLED_MAP_FILENAME
+    if (run_folder / _PARAPHRASES_FILENAME).exists():
+        role_to_path["track3.paraphrases"] = _PARAPHRASES_FILENAME
     if (run_folder / _PERTURBATION_MAP_FILENAME).exists():
         role_to_path["track3.perturbation_map"] = _PERTURBATION_MAP_FILENAME
     for model_id in model_ids:
